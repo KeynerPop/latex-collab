@@ -1,0 +1,27 @@
+[project]
+name = "latex-collab-server"
+version = "0.1.0"
+description = "Servidor de colaboración para el editor LaTeX"
+requires-python = ">=3.11"
+license = { file = "../LICENSE" }
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "sqlmodel",
+    "pycrdt",
+    "pycrdt-websocket",
+    "authlib",
+    "httpx",
+    "itsdangerous",
+    "jinja2",
+    "cryptography",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

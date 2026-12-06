@@ -1,0 +1,404 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{titlesec}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\definecolor{acento}{HTML}{1F4E79}
+\definecolor{fondocodigo}{HTML}{F5F5F5}
+
+\titleformat{\section}{\Large\bfseries\color{acento}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{acento}}{\thesubsection}{0.6em}{}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{fondocodigo},
+  frame=single,
+  rulecolor=\color{gray!40},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true,
+  inputencoding=utf8,
+  extendedchars=true,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {ñ}{{\~n}}1 {→}{{$\rightarrow$}}1 {←}{{$\leftarrow$}}1
+           {─}{{-}}1 {│}{{|}}1 {┐}{{+}}1 {┘}{{+}}1 {┌}{{+}}1 {└}{{+}}1
+           {►}{{>}}1 {▼}{{v}}1 {▲}{{\^{}}}1 {┬}{{+}}1 {┴}{{+}}1 {├}{{+}}1 {┤}{{+}}1 {┼}{{+}}1
+}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcommand{\codigo}[1]{\texttt{#1}}
+
+\title{\textbf{\color{acento}Editor colaborativo de \LaTeX{} con compilaci\'on local}\\[4pt]
+\large Propuesta de proyecto de c\'odigo abierto}
+\author{\textit{[Nombre del responsable del proyecto]}\\\textit{[Contacto / repositorio]}}
+\date{Versi\'on 1.0 --- Diciembre de 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent
+Proponemos construir una alternativa libre y gratuita a Overleaf para que varias personas
+editen un mismo documento \LaTeX{} en tiempo real. La idea central que la hace viable con
+presupuesto cero es \textbf{delegar la compilaci\'on a la m\'aquina de cada usuario}: la
+aplicaci\'on web sincroniza el texto fuente entre colaboradores, y un peque\~no agente local
+(escrito en Python) compila el documento con el TeX Live ya instalado y muestra el PDF en la
+p\'agina. El acceso se hace con cuentas de GitHub, y los proyectos pueden respaldarse
+en un repositorio del propio usuario. Este documento sirve tanto para invitar a voluntarios
+a colaborar como de contexto t\'ecnico para desarrolladores (humanos o asistentes de IA)
+que se sumen al desarrollo.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%====================================================================
+\section{Resumen ejecutivo}
+%====================================================================
+
+\begin{tabularx}{\textwidth}{@{}lY@{}}
+\toprule
+\textbf{Qu\'e es} & Aplicaci\'on web de edici\'on colaborativa de \LaTeX{} en tiempo real. \\
+\textbf{Qu\'e la diferencia} & Compilaci\'on local (compatibilidad total con \LaTeX{}, sin servidor de compilaci\'on), proyectos respaldados en el GitHub del usuario, c\'odigo abierto y autoalojable. \\
+\textbf{Para qui\'en} & Grupos peque\~nos y comprometidos (investigaci\'on, docencia, tesis) dispuestos a instalar TeX Live y un agente local. \\
+\textbf{Presupuesto} & Cero: desarrollo voluntario, herramientas libres y hosting gratuito. \\
+\textbf{Lenguaje principal} & Python (backend, agente local); JavaScript \'unicamente en el editor del navegador. \\
+\textbf{Esfuerzo estimado} & 25 a 40 d\'ias-persona hasta la versi\'on completa (ver Secci\'on~\ref{sec:plan}). \\
+\bottomrule
+\end{tabularx}
+
+%====================================================================
+\section{Motivaci\'on y objetivos}
+%====================================================================
+
+Overleaf es una excelente herramienta, pero su n\'ucleo es un servidor de compilaci\'on
+costoso de mantener. La edici\'on colaborativa y la compilaci\'on son problemas
+separables: lo primero requiere un servidor ligero; lo segundo puede ocurrir en cada
+equipo. Aprovechar esa separaci\'on permite un proyecto sostenible sin dinero.
+
+\subsection{Objetivos}
+\begin{enumerate}
+  \item Edici\'on simult\'anea del mismo documento por varias personas, con cursores y presencia visibles.
+  \item Compilaci\'on con el \TeX{} Live del usuario y vista previa del PDF en la misma p\'agina.
+  \item Autenticaci\'on con GitHub y control de acceso por proyecto (editor / lector).
+  \item Respaldo opcional y unidireccional de cada proyecto en un repositorio de GitHub del usuario.
+  \item Costo de desarrollo y mantenimiento nulo, con el menor c\'odigo propio posible.
+\end{enumerate}
+
+\subsection{Fuera de alcance (por ahora)}
+\begin{itemize}
+  \item Compilaci\'on en servidores propios o en el navegador (WebAssembly).
+  \item Sincronizaci\'on bidireccional con GitHub (cambios hechos directamente en el repositorio no se fusionan autom\'aticamente con el documento colaborativo).
+  \item Aplicaciones m\'oviles, comentarios con hilos, control de cambios tipo Word.
+  \item Plantillas de editoriales, integraci\'on con gestores de bibliograf\'ia, correcci\'on ortogr\'afica avanzada.
+\end{itemize}
+
+%====================================================================
+\section{Visi\'on general de la arquitectura}
+%====================================================================
+
+Hay dos conexiones independientes: la \textbf{colaboraci\'on} (usuarios entre s\'i, a trav\'es
+del servidor central) y la \textbf{compilaci\'on} (cada usuario con su propio agente en
+\codigo{localhost}). El agente local no participa en la colaboraci\'on.
+
+\begin{lstlisting}
+ Usuario A (navegador) ─┐
+ Usuario B (navegador) ─┼── WebSocket /ws/proyecto/<id> ──► Servidor central
+ Usuario C (navegador) ─┘     (CRDT, una sala por proyecto)   FastAPI + pycrdt
+        │                                                      │        │
+        │ HTTP/WS a localhost                              SQLite    GitHub API
+        ▼                                                  (datos)   (respaldo)
+ Agente local (FastAPI)
+        │ subprocess
+        ▼
+ latexmk / TeX Live  ──►  PDF + log  ──►  visor PDF.js en el navegador
+\end{lstlisting}
+
+\subsection{Flujo de colaboraci\'on}
+\begin{enumerate}
+  \item Un usuario inicia sesi\'on con GitHub y crea un proyecto; el servidor genera un ID y enlaces de invitaci\'on con rol.
+  \item El invitado abre el enlace, inicia sesi\'on y queda registrado como miembro del proyecto con ese rol.
+  \item El navegador abre un WebSocket a la sala del proyecto; el servidor valida la sesi\'on y los permisos en el \emph{handshake}.
+  \item El servidor env\'ia el estado actual del documento y retransmite cada cambio a los dem\'as. La \emph{awareness} de Yjs comparte nombre, color y posici\'on del cursor.
+  \item Un cliente en modo lector no puede escribir: el \textbf{servidor} descarta sus actualizaciones (no basta con deshabilitar el editor en el cliente).
+\end{enumerate}
+
+\subsection{Flujo de compilaci\'on local}
+\begin{enumerate}
+  \item El usuario pulsa ``Compilar''. La p\'agina env\'ia los archivos del proyecto al agente local (\codigo{localhost}, en el puerto configurado) junto con un token.
+  \item El agente escribe los archivos en un directorio temporal y ejecuta \codigo{latexmk -pdf -interaction=nonstopmode -synctex=1}.
+  \item El agente devuelve el PDF, el log y los errores ya interpretados.
+  \item La p\'agina muestra el PDF con PDF.js y marca los errores sobre el editor.
+\end{enumerate}
+Cada persona compila su propia copia: el documento compartido es \emph{solo} el texto fuente.
+
+%====================================================================
+\section{Stack tecnol\'ogico}
+%====================================================================
+
+\begin{tabularx}{\textwidth}{@{}lYl@{}}
+\toprule
+\textbf{Componente} & \textbf{Herramienta} & \textbf{Lenguaje} \\
+\midrule
+Sincronizaci\'on en tiempo real & \codigo{pycrdt} + \codigo{pycrdt-websocket} (compatible con Yjs) & Python \\
+API y backend & FastAPI + Uvicorn & Python \\
+Base de datos & SQLite con SQLModel & Python \\
+Autenticaci\'on & Authlib (OAuth con GitHub), cookie de sesi\'on firmada & Python \\
+Agente local de compilaci\'on & FastAPI + \codigo{subprocess} (\codigo{latexmk}, \codigo{synctex}) & Python \\
+Distribuci\'on del agente & \codigo{uv tool install} / \codigo{pipx}; PyInstaller como alternativa & Python \\
+Integraci\'on con GitHub & GitHub App + \codigo{httpx} (API Git Data); cifrado con \codigo{cryptography.Fernet} & Python \\
+Editor en el navegador & CodeMirror 6 + Yjs + \codigo{y-codemirror.next} & JavaScript \\
+Visor de PDF & PDF.js & JavaScript \\
+Pantallas ``normales'' & Jinja2 + HTMX & Python/HTML \\
+Calidad & pytest, ruff, GitHub Actions & Python \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\noindent\textbf{Nota:} \codigo{y-py} est\'a descontinuado; se debe usar \codigo{pycrdt}.
+El editor es la \'unica pieza donde JavaScript es inevitable (aprox.\ 100--200 l\'ineas).
+Para el prototipo basta cargar los m\'odulos desde un CDN en un \'unico \codigo{index.html};
+si el proyecto crece, se migra a Vite.
+
+%====================================================================
+\section{Decisiones de dise\~no ya tomadas}
+\label{sec:decisiones}
+%====================================================================
+
+Esta secci\'on es especialmente importante para quien se incorpore al proyecto o para un
+asistente de IA: estas decisiones est\'an \textbf{cerradas} salvo que se discutan
+expl\'icitamente con el responsable.
+
+\begin{longtable}{@{}p{0.04\textwidth}p{0.30\textwidth}p{0.58\textwidth}@{}}
+\toprule
+\textbf{ID} & \textbf{Decisi\'on} & \textbf{Motivo} \\
+\midrule
+\endhead
+D1 & La compilaci\'on es local, en la m\'aquina de cada usuario. & Compatibilidad total con \LaTeX{}, cero costo de servidor y sin riesgo de ejecutar c\'odigo ajeno en nuestra infraestructura. \\
+D2 & La sincronizaci\'on usa CRDT (Yjs/pycrdt), no una API propia de operaciones. & Sincronizar texto es dif\'icil (conflictos, reconexi\'on, orden); la soluci\'on ya existe y es gratuita. \\
+D3 & Un \'unico servidor FastAPI con SQLite para API y sincronizaci\'on. & Minimiza el mantenimiento y el costo de hosting. \\
+D4 & Un proyecto es un documento Yjs con un mapa \codigo{nombre de archivo $\rightarrow$ texto}. & Toda la sala sincroniza todos los archivos de texto juntos. \\
+D5 & Los archivos binarios (im\'agenes, etc.) no van en el CRDT: se suben por HTTP y se guardan en disco. & Evita inflar el documento colaborativo; se descargan al agente local al compilar. \\
+D6 & Login \'unicamente con GitHub (OAuth); no se almacenan contrase\~nas. & Reduce la responsabilidad de seguridad y es gratuito. \\
+D7 & Todo acceso pasa por \codigo{Membership} (usuario, proyecto, rol). & Evita reescribir el sistema cuando crezcan los permisos. \\
+D8 & El respaldo en GitHub es \textbf{unidireccional} (app $\rightarrow$ GitHub) y opcional por proyecto. & La sincronizaci\'on bidireccional obligar\'ia a fusionar cambios externos con el CRDT: costo alto, beneficio bajo. \\
+D9 & La integraci\'on con GitHub usa una \textbf{GitHub App} con permiso m\'inimo (\emph{Contents: read/write}), no una OAuth App con scope \codigo{repo}. & El scope \codigo{repo} da acceso a todos los repositorios privados del usuario; es excesivo. \\
+D10 & El agente local solo acepta peticiones del origen de la app y con un token generado al iniciar. & Cualquier p\'agina web podr\'ia intentar hablar con \codigo{localhost}. \\
+D11 & Python en todo lo posible; JavaScript solo para el editor y el visor de PDF. & Es el lenguaje que domina el responsable del proyecto. \\
+D12 & Licencia \emph{PolyForm Noncommercial 1.0.0}. & Impide que terceros lucren con el c\'odigo y permite uso, modificaci\'on y redistribuci\'on no comerciales (incluido educativo y de investigaci\'on). No obliga a publicar modificaciones; eso se pide como norma de la comunidad. \\
+\bottomrule
+\end{longtable}
+
+%====================================================================
+\section{Modelo de datos inicial}
+%====================================================================
+
+\begin{lstlisting}
+User        (id, github_id, login, display_name, avatar_url, created_at)
+Project     (id, owner_id → User, name, github_repo [opcional], created_at)
+Membership  (id, user_id → User, project_id → Project, role: owner|editor|viewer)
+Invite      (id, project_id → Project, token, role, expires_at, max_uses)
+GithubLink  (id, user_id → User, installation_id, token_cifrado, expira_en)
+\end{lstlisting}
+
+El estado del documento colaborativo se persiste mediante el almac\'en de actualizaciones
+de \codigo{pycrdt-websocket} sobre SQLite. Los campos como \codigo{github\_repo} deben
+existir desde el inicio, aunque la integraci\'on se implemente despu\'es.
+
+%====================================================================
+\section{Seguridad y consideraciones cr\'iticas}
+%====================================================================
+
+\begin{itemize}
+  \item \textbf{Permisos en el servidor:} los lectores no pueden escribir; las actualizaciones se descartan en el servidor, no solo en la interfaz.
+  \item \textbf{Agente local:} restringir el origen (CORS/\codigo{Origin}), usar token aleatorio (\codigo{secrets}) y escuchar solo en \codigo{127.0.0.1}.
+  \item \textbf{Ejecuci\'on de \LaTeX{}:} un documento puede ejecutar comandos si se habilita \codigo{shell-escape}. El agente debe compilar \textbf{sin} \codigo{--shell-escape} por defecto y avisar claramente al usuario si alguien lo activa; los usuarios solo deben compilar proyectos de personas de confianza.
+  \item \textbf{Tokens de GitHub:} cifrados en reposo (Fernet), clave en variable de entorno, permisos m\'inimos, renovaci\'on de tokens que expiran.
+  \item \textbf{Enlaces de invitaci\'on:} con rol, caducidad y n\'umero m\'aximo de usos.
+  \item \textbf{Versiones de TeX Live:} documentar una versi\'on com\'un recomendada; las diferencias entre versiones pueden hacer que un documento compile en una m\'aquina y falle en otra.
+\end{itemize}
+
+%====================================================================
+\section{Plan de trabajo y distribuci\'on de tareas}
+\label{sec:plan}
+%====================================================================
+
+Las estimaciones son en \textbf{d\'ias-persona} de trabajo efectivo de un desarrollador con
+experiencia razonable en Python, y son orientativas. Con voluntarios a tiempo parcial,
+un d\'ia-persona equivale t\'ipicamente a una o dos semanas de calendario. Las tareas
+marcadas con $\star$ forman el \textbf{prototipo m\'inimo viable (MVP)}.
+
+\begin{longtable}{@{}p{0.04\textwidth}p{0.34\textwidth}p{0.18\textwidth}p{0.12\textwidth}p{0.20\textwidth}@{}}
+\toprule
+\textbf{Fase} & \textbf{Tareas} & \textbf{Perfil} & \textbf{D\'ias-persona} & \textbf{Depende de} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+0$\star$ & Repositorio, estructura del proyecto, licencia, CI (ruff, pytest), gu\'ia de contribuci\'on & Python general & 1--2 & --- \\
+1$\star$ & Servidor de sincronizaci\'on (\codigo{pycrdt-websocket}) y p\'agina con CodeMirror 6 + Yjs: edici\'on colaborativa con cursores & Python + JS b\'asico & 3--5 & Fase 0 \\
+2$\star$ & Agente local: endpoint de compilaci\'on con \codigo{latexmk}, directorio temporal, devoluci\'on de PDF y log, token y control de origen & Python, \LaTeX{} & 2--3 & Fase 0 \\
+3$\star$ & Integraci\'on: bot\'on ``Compilar'', env\'io de archivos al agente, visor PDF.js & JS b\'asico, Python & 2--3 & Fases 1 y 2 \\
+4$\star$ & Modelo de datos (User, Project, Membership, Invite), invitaciones con rol y verificaci\'on de permisos en el WebSocket (incluido lector de solo lectura en servidor) & Python, SQL & 3--4 & Fase 1 \\
+5$\star$ & Login con GitHub (Authlib), sesiones, pantalla ``mis proyectos'' & Python, HTMX & 1--2 & Fase 4 \\
+6 & Parser del log de \LaTeX{} (errores y advertencias con n\'umero de l\'inea) y marcado de errores sobre el editor & Python, \LaTeX{}, JS & 2--3 & Fase 3 \\
+7 & Proyectos con varios archivos (\codigo{.tex}, \codigo{.bib}) y subida/descarga de binarios & Python, JS & 3--4 & Fases 3 y 4 \\
+8 & GitHub (a): registrar la GitHub App, guardar tokens cifrados y bot\'on ``Guardar en GitHub'' (commit v\'ia API Git Data) con \codigo{.gitignore} adecuado & Python, API de GitHub & 2--3 & Fase 5 \\
+9 & GitHub (b): commit autom\'atico con \emph{debounce} (p.\,ej., tras 10 min sin actividad, con intervalo m\'aximo) y \codigo{Co-authored-by} para colaboradores & Python & 1--2 & Fase 8 \\
+10 & GitHub (c): ``Importar desde repositorio'' como proyecto nuevo & Python, API de GitHub & 1--2 & Fase 8 \\
+11 & SyncTeX: clic en el PDF salta a la l\'inea del c\'odigo (y viceversa) & Python, JS, \LaTeX{} & 2--3 & Fase 3 \\
+12 & Empaquetado del agente (\codigo{uv}/\codigo{pipx}/PyInstaller) y gu\'ia de instalaci\'on por sistema operativo & Python, Windows/macOS/Linux & 2--3 & Fase 2 \\
+13 & Despliegue gratuito (Dockerfile, hosting o m\'aquina propia con Cloudflare Tunnel), respaldos de la base de datos & DevOps b\'asico & 1--2 & Fase 5 \\
+14 & Pruebas, documentaci\'on de usuario y de desarrollo, pruebas con un grupo piloto & Todos & 3--4 & Todas \\
+\midrule
+\multicolumn{3}{@{}l}{\textbf{Subtotal MVP (fases 0--5)}} & \textbf{12--19} & \\
+\multicolumn{3}{@{}l}{\textbf{Total (todas las fases)}} & \textbf{29--46} & \\
+\end{longtable}
+
+\subsection{Hitos}
+\begin{description}[leftmargin=1.5cm,labelwidth=1.2cm]
+  \item[Hito 1] Edici\'on colaborativa funcionando (fase 1).
+  \item[Hito 2] Se edita en equipo y se ve el PDF compilado localmente (fases 1--3).
+  \item[Hito 3] MVP: cuentas de GitHub, proyectos, invitaciones con roles (fases 0--5).
+  \item[Hito 4] Experiencia completa: errores sobre el editor, varios archivos, respaldo en GitHub y SyncTeX (fases 6--11).
+  \item[Hito 5] Distribuci\'on y piloto (fases 12--14).
+\end{description}
+
+\subsection{Distribuci\'on sugerida entre voluntarios}
+
+\begin{tabularx}{\textwidth}{@{}lYl@{}}
+\toprule
+\textbf{Perfil} & \textbf{Responsabilidad} & \textbf{Fases} \\
+\midrule
+Backend Python & Servidor, base de datos, permisos, autenticaci\'on & 1, 4, 5 \\
+Integraciones & GitHub App, commits, importaci\'on & 8, 9, 10 \\
+Agente local / \LaTeX{} & Agente, parser de logs, SyncTeX, empaquetado & 2, 6, 11, 12 \\
+Frontend (JS b\'asico) & Editor, visor PDF, errores en el editor & 1, 3, 6, 7 \\
+DevOps / documentaci\'on & CI, despliegue, gu\'ia de instalaci\'on, pruebas piloto & 0, 13, 14 \\
+\bottomrule
+\end{tabularx}
+
+\medskip
+\noindent Una misma persona puede cubrir varios perfiles. Las fases 1 y 2 pueden avanzar \textbf{en paralelo}.
+
+%====================================================================
+\section{Riesgos}
+%====================================================================
+
+\begin{tabularx}{\textwidth}{@{}Y Y@{}}
+\toprule
+\textbf{Riesgo} & \textbf{Mitigaci\'on} \\
+\midrule
+Dificultad de instalaci\'on del agente y de TeX Live para algunos usuarios & Gu\'ia paso a paso, empaquetado con \codigo{uv}/\codigo{pipx}, p\'agina de diagn\'ostico que verifique que el agente y \codigo{latexmk} funcionan \\
+Diferencias entre versiones de TeX Live & Documentar versi\'on recomendada; opci\'on de compilar en contenedor Docker \\
+Comportamiento del acceso a \codigo{localhost} desde HTTPS en distintos navegadores & Probar en Chrome, Firefox y Safari desde el inicio; documentar alternativas \\
+L\'imites de los planes gratuitos de hosting & Una sola aplicaci\'on con SQLite; opci\'on de autoalojar con Cloudflare Tunnel \\
+Dependencia de pocos voluntarios & C\'odigo simple, bien documentado, fases independientes y con valor propio \\
+Alcance creciente & Respetar la secci\'on ``Fuera de alcance''; GitHub unidireccional \\
+\bottomrule
+\end{tabularx}
+
+%====================================================================
+\section{C\'omo colaborar}
+%====================================================================
+
+\begin{enumerate}
+  \item Elige una fase de la Secci\'on~\ref{sec:plan} que se ajuste a tu perfil y tiempo.
+  \item Escribe al responsable ([contacto]) o abre un \emph{issue} en el repositorio indicando qu\'e fase tomas.
+  \item Lee la Secci\'on~\ref{sec:decisiones} y la Secci\'on~\ref{sec:ia} antes de escribir c\'odigo.
+  \item Trabaja en una rama, con pruebas y \codigo{ruff} sin errores, y abre un \emph{pull request} peque\~no y enfocado.
+\end{enumerate}
+No hace falta experiencia previa con CRDT ni con \LaTeX{} avanzado para la mayor\'ia de las fases. Cualquier nivel de tiempo es bienvenido, incluso tareas peque\~nas de documentaci\'on y pruebas.
+
+%====================================================================
+\section{Contexto para asistentes de IA}
+\label{sec:ia}
+%====================================================================
+
+Si eres un asistente de IA que ayuda en el desarrollo, estas son las instrucciones de trabajo del proyecto.
+
+\subsection{Resumen del proyecto en pocas l\'ineas}
+Aplicaci\'on web de edici\'on colaborativa de \LaTeX{} en tiempo real. El servidor (FastAPI + \codigo{pycrdt-websocket}) sincroniza el texto fuente; cada usuario compila localmente con un agente Python que invoca \codigo{latexmk}. Login con GitHub; respaldo opcional y unidireccional a un repositorio del usuario mediante una GitHub App. Presupuesto cero.
+
+\subsection{Reglas}
+\begin{enumerate}
+  \item \textbf{Respeta las decisiones D1--D12} de la Secci\'on~\ref{sec:decisiones}. Si crees que alguna debe cambiar, expl\'icalo y pide confirmaci\'on antes de implementar la alternativa.
+  \item \textbf{Prefiere Python.} Usa JavaScript solo para el editor (CodeMirror 6 + Yjs) y el visor PDF.js. En el frontend, evita frameworks pesados; HTMX y Jinja2 para las pantallas comunes.
+  \item \textbf{Usa \codigo{pycrdt}, no \codigo{y-py}} (descontinuado).
+  \item \textbf{No inventes una API de sincronizaci\'on propia}: el CRDT resuelve el problema.
+  \item \textbf{Minimiza dependencias y c\'odigo propio.} Si existe una librer\'ia mantenida y gratuita que resuelve el problema, \'usala.
+  \item \textbf{Seguridad primero:} permisos verificados en el servidor, tokens cifrados, agente local restringido a \codigo{127.0.0.1} con token y control de origen, sin \codigo{shell-escape} por defecto.
+  \item \textbf{No introduzcas costos}: nada que requiera servicios de pago o infraestructura que no tenga plan gratuito.
+  \item \textbf{Verifica los detalles dependientes de versi\'on} (API de \codigo{pycrdt-websocket}, GitHub Apps, par\'ametros de \codigo{latexmk}) contra la documentaci\'on oficial actual; no asumas de memoria que una firma o comportamiento sigue vigente.
+  \item \textbf{Trabaja por fases} (Secci\'on~\ref{sec:plan}): entrega cambios peque\~nos, probados y que dejen el proyecto funcionando.
+  \item \textbf{Escribe pruebas} (pytest) para el parser de logs, la l\'ogica de permisos y los endpoints del agente.
+\end{enumerate}
+
+\subsection{Estructura de repositorio sugerida}
+\begin{lstlisting}
+proyecto/
+├── server/            # FastAPI + pycrdt-websocket + modelos SQLModel
+│   ├── app/
+│   │   ├── main.py
+│   │   ├── auth/      # OAuth con GitHub, sesiones
+│   │   ├── models.py  # User, Project, Membership, Invite, GithubLink
+│   │   ├── sync/      # sala WebSocket, permisos, persistencia
+│   │   ├── github/    # GitHub App, commits, importacion
+│   │   └── templates/ # Jinja2 + HTMX
+│   └── tests/
+├── agent/             # agente local de compilacion (FastAPI)
+│   ├── agent/
+│   │   ├── main.py
+│   │   ├── compile.py # subprocess a latexmk
+│   │   ├── logparser.py
+│   │   └── synctex.py
+│   └── tests/
+├── web/               # JS minimo: editor, visor PDF
+│   ├── index.html
+│   └── editor.js
+├── docs/
+├── Dockerfile
+└── README.md
+\end{lstlisting}
+
+\subsection{Contratos entre componentes (a definir con Pydantic)}
+\begin{itemize}
+  \item \textbf{Web $\rightarrow$ agente:} \codigo{POST /compile} con archivos del proyecto, archivo principal, motor (\codigo{pdflatex}/\codigo{xelatex}/\codigo{lualatex}) y token. Respuesta: PDF (o referencia), log, lista de errores \texttt{\{archivo, l\'inea, mensaje, tipo\}}.
+  \item \textbf{Web $\rightarrow$ agente:} \codigo{GET /health} para diagn\'ostico (versi\'on de TeX Live, disponibilidad de \codigo{latexmk}).
+  \item \textbf{Web $\leftrightarrow$ servidor:} WebSocket \codigo{/ws/proyecto/<id>} con protocolo de Yjs; la sesi\'on se valida en el \emph{handshake}.
+\end{itemize}
+
+\subsection{Preguntas abiertas (consultar antes de decidir)}
+\begin{itemize}
+  \item Nombre del proyecto (la licencia ya est\'a decidida: D12). Definir si se pedir\'a un acuerdo de contribuci\'on (CLA) antes de aceptar aportes.
+  \item Hosting concreto del servidor (Fly.io, Render o m\'aquina propia con Cloudflare Tunnel).
+  \item Mecanismo para que el usuario seleccione el repositorio de respaldo al instalar la GitHub App.
+  \item Pol\'itica de retenci\'on y de l\'imite de tama\~no de archivos binarios.
+\end{itemize}
+
+%====================================================================
+\section{Resumen}
+%====================================================================
+
+El proyecto es ambicioso en apariencia, pero cada pieza dif\'icil ya existe como software libre.
+Nuestro aporte es integrarlas con una decisi\'on arquitect\'onica clave --- compilar en local ---
+que elimina el costo de infraestructura. Con unas 12 a 19 jornadas de trabajo se obtiene un MVP
+usable, y el resto de funciones se agrega por fases independientes. Si te interesa
+la edici\'on colaborativa, \LaTeX{}, el c\'odigo abierto, o simplemente quieres aprender
+construyendo algo \'util, \textbf{\'unete}.
+
+\end{document}

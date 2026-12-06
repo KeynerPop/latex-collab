@@ -1,0 +1,19 @@
+[project]
+name = "latex-collab-agent"
+version = "0.1.0"
+description = "Agente local de compilación LaTeX"
+requires-python = ">=3.11"
+license = { file = "../LICENSE" }
+dependencies = ["fastapi", "uvicorn[standard]"]
+
+[project.scripts]
+latex-collab-agent = "agent.main:run"
+
+[dependency-groups]
+dev = ["pytest", "httpx", "ruff"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
