@@ -1,15 +1,15 @@
 """Modelo de datos inicial (ver propuesta, sección «Modelo de datos inicial»)."""
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 
 from sqlmodel import Field, SQLModel
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
-class Role(str, Enum):
+class Role(StrEnum):
     owner = "owner"
     editor = "editor"
     viewer = "viewer"

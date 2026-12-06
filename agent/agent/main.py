@@ -16,11 +16,13 @@ def _latexmk_version() -> str | None:
     if not exe:
         return None
     try:
-        out = subprocess.run([exe, "-v"], capture_output=True, text=True, timeout=10)
-        return (out.stdout or out.stderr).strip().splitlines()[0]
-    except Exception:
+        out = subprocess.run(
+            [exe, "-v"], check=False, capture_output=True, text=True, timeout=10
+        )
+        lines = (out.stdout or out.stderr).strip().splitlines()
+        return lines[0] if lines else None
+    except (OSError, subprocess.TimeoutExpired):
         return None
-
 
 @app.get("/health")
 def health() -> dict:
