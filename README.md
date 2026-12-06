@@ -3,7 +3,7 @@
 Alternativa libre a Overleaf: edición simultánea en tiempo real, compilación en la
 máquina de cada usuario y respaldo opcional en el GitHub del usuario.
 
-> Estado: **esqueleto inicial (fase 0)**. Ver `docs/propuesta_proyecto.tex` para la
+> Estado: **fase 1 (edición colaborativa con persistencia)**. Ver `docs/propuesta_proyecto.tex` para la
 > propuesta completa, el plan por fases y las decisiones de diseño (D1–D12).
 
 ## Estructura
@@ -28,6 +28,12 @@ cd agent && uv sync && uv run uvicorn agent.main:app --host 127.0.0.1 --port 876
 ```
 
 Comprobar: `http://127.0.0.1:8000/health` (servidor) y `http://127.0.0.1:8765/health` (agente).
+
+
+Probar la edición colaborativa (fase 1): con el servidor en marcha, abre
+`http://127.0.0.1:8000/` en dos pestañas (o `/?p=2` para otro proyecto) y escribe en ambas.
+Los documentos se guardan en `ydocs.db` (cambia la ruta con `LATEXCOLLAB_DB`).
+Aún no hay login: todos entran como editores hasta la fase 4.
 
 ## Pruebas y calidad
 
