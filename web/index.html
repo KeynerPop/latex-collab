@@ -1,9 +1,44 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><title>LaTeX Collab</title></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LaTeX Collab</title>
+  <style>
+    :root { color-scheme: light dark; --borde: #8884; }
+    body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+    header { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borde); }
+    header h1 { font-size: 1rem; margin: 0; }
+    #estado { margin-left: auto; font-size: .85rem; opacity: .8; }
+    #editor { flex: 1; min-height: 0; }
+    #editor .cm-editor { height: 100%; }
+    #editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  </style>
+</head>
 <body>
-  <h1>LaTeX Collab</h1>
-  <p>Fase 1: aquí irá el editor CodeMirror 6 + Yjs.</p>
+  <header>
+    <h1>LaTeX Collab</h1>
+    <span id="estado">Conectando…</span>
+  </header>
+  <div id="editor"></div>
+
+  <!-- Prototipo: módulos desde CDN con versiones fijas (todas con más de 14 días de antigüedad).
+       Todo comparte UNA sola copia de yjs y de @codemirror/state|view (por eso "external").
+       Si el proyecto crece, migrar a Vite (ver propuesta, sección 4). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "yjs": "https://esm.sh/yjs@13.6.33",
+      "y-websocket": "https://esm.sh/y-websocket@3.1.0?external=yjs",
+      "y-codemirror.next": "https://esm.sh/y-codemirror.next@0.3.6?external=yjs,@codemirror/state,@codemirror/view",
+      "@codemirror/state": "https://esm.sh/@codemirror/state@6.7.6",
+      "@codemirror/view": "https://esm.sh/@codemirror/view@6.43.15?external=@codemirror/state",
+      "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.11.1?external=@codemirror/state,@codemirror/view",
+      "@codemirror/language": "https://esm.sh/@codemirror/language@6.13.1?external=@codemirror/state,@codemirror/view",
+      "@codemirror/legacy-modes/": "https://esm.sh/@codemirror/legacy-modes@6.5.5/"
+    }
+  }
+  </script>
   <script type="module" src="./editor.js"></script>
 </body>
 </html>
