@@ -4,10 +4,9 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlmodel import SQLModel
 
+from app.database import obtener_sesion, set_engine
 from app.main import app
-from app.models import Role, User, Project, Membership
-from app.database import obtener_sesion, get_engine, set_engine
-from app.sync.rooms import AlmacenProyectos
+from app.models import Membership, Project, Role, User
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -19,7 +18,7 @@ async def db_limpia(tmp_path, monkeypatch):
     # Recrear engine y tablas en el mismo event loop que el test
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
-    import app.database as db_module
+
 
     new_engine = create_async_engine(
         f"sqlite+aiosqlite:///{test_db}", echo=False, poolclass=NullPool
@@ -37,8 +36,9 @@ async def db_limpia(tmp_path, monkeypatch):
 
 def crear_cookie_sesion(user_id: int) -> str:
     """Crea una cookie de sesión válida para el usuario dado."""
-    import json
     import base64
+    import json
+
     from itsdangerous import TimestampSigner
 
     SECRET_KEY = "dev-secret-change-in-production"

@@ -3,7 +3,9 @@
 La regla de seguridad es que los lectores NO pueden escribir y que esto se aplica en el
 servidor, no solo deshabilitando el editor en el cliente.
 """
+import json
 from collections.abc import Callable
+
 from fastapi import WebSocket
 from itsdangerous import BadSignature, TimestampSigner
 from pycrdt import YMessageType, YSyncMessageType
@@ -18,6 +20,7 @@ _ESCRITURA = {YSyncMessageType.SYNC_STEP2, YSyncMessageType.SYNC_UPDATE}
 # Clave para firmar/verificar la cookie de sesión (debe coincidir con SessionMiddleware)
 SECRET_KEY = "dev-secret-change-in-production"
 SESSION_COOKIE_NAME = "session"
+SESSION_USER_KEY = "user_id"
 SIGNER = TimestampSigner(SECRET_KEY)
 
 # Función para resolver el rol; se puede sustituir en pruebas (app.dependency_overrides no
@@ -59,7 +62,6 @@ def _extraer_user_id_de_cookie(websocket: WebSocket) -> int | None:
                 # La cookie de Starlette SessionMiddleware usa itsdangerous.TimestampSigner
                 # El valor está firmado; decodificamos y verificamos
                 datos = SIGNER.unsign(valor.encode(), max_age=30 * 24 * 3600)  # 30 días
-                import json
                 session_data = json.loads(datos.decode())
                 return session_data.get(SESSION_USER_KEY)
             except (BadSignature, ValueError, json.JSONDecodeError):

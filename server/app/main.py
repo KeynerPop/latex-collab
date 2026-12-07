@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.database import crear_tablas, obtener_sesion
+from app.database import crear_tablas
 from app.models import Role
 from app.sync.channel import CanalProyecto
 from app.sync.permissions import obtener_rol
@@ -105,7 +105,7 @@ async def crear_proyecto(request: Request, datos: dict) -> dict:
 
     async with obtener_sesion() as session:
         project = await create_project(session, user_id, name)
-        # Extraer datos antes de cerrar la sesión para evitar DetachedInstanceError
+        # Extraer datos ANTES de cerrar la sesión (evita MissingGreenlet/DetachedInstanceError)
         project_data = {
             "id": project.id,
             "name": project.name,
@@ -147,7 +147,7 @@ async def crear_invitacion(project_id: int, request: Request, datos: dict) -> di
     """Crea una invitación para un proyecto."""
     user_id = require_user(request)
 
-    from app.database import get_membership_role, create_invite, obtener_sesion
+    from app.database import create_invite, get_membership_role, obtener_sesion
 
     async with obtener_sesion() as session:
         # Verificar que el usuario es owner o editor
@@ -178,17 +178,16 @@ async def crear_invitacion(project_id: int, request: Request, datos: dict) -> di
 @app.get("/api/invitaciones/{token}")
 async def ver_invitacion(token: str) -> dict:
     """Muestra información de una invitación (pública, sin autenticación)."""
+    from sqlmodel import select
+
     from app.database import get_invite, obtener_sesion
+    from app.models import Project
 
     async with obtener_sesion() as session:
         invite = await get_invite(session, token)
 
     if invite is None:
         raise HTTPException(status_code=404, detail="invitación no encontrada")
-
-    from app.database import obtener_sesion
-    from sqlmodel import select
-    from app.models import Project
 
     async with obtener_sesion() as session:
         # Obtener info del proyecto sin requerir usuario
@@ -213,7 +212,7 @@ async def aceptar_invitacion(token: str, request: Request) -> dict:
     """Acepta una invitación y une al usuario al proyecto."""
     user_id = require_user(request)
 
-    from app.database import get_invite, use_invite, obtener_sesion
+    from app.database import get_invite, obtener_sesion, use_invite
 
     async with obtener_sesion() as session:
         invite = await get_invite(session, token)

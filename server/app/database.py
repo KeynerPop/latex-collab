@@ -2,11 +2,11 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncEngine
 
-from app.models import Role
+from app.models import Invite, Membership, Project, Role, User
 
 # Usar SQLite asíncrono con aiosqlite
 RUTA_DB = Path(__file__).resolve().parents[2] / "latex_collab.db"
@@ -40,25 +40,27 @@ async def crear_tablas() -> None:
 async def obtener_sesion() -> AsyncSession:
     """Provee una sesión de base de datos para una petición."""
     engine = get_engine()
-    async with AsyncSession(engine) as session:
+    # expire_on_commit=False evita MissingGreenlet al acceder a atributos tras commit
+    async with AsyncSession(engine, expire_on_commit=False) as session:
         yield session
 
 
 async def get_user_by_github_id(session: AsyncSession, github_id: int):
     """Busca un usuario por su GitHub ID."""
     from sqlmodel import select
-    from app.models import User
 
     result = await session.exec(select(User).where(User.github_id == github_id))
     return result.first()
 
 
-async def get_or_create_user(session: AsyncSession, github_id: int, login: str, display_name: str | None, avatar_url: str | None):
+async def get_or_create_user(
+    session: AsyncSession,
+    github_id: int,
+    login: str,
+    display_name: str | None,
+    avatar_url: str | None,
+) -> User:
     """Obtiene o crea un usuario desde datos de GitHub."""
-    from sqlmodel import select
-    from app.models import User
-    from datetime import UTC, datetime
-
     user = await get_user_by_github_id(session, github_id)
     if user is None:
         user = User(
@@ -83,7 +85,6 @@ async def get_or_create_user(session: AsyncSession, github_id: int, login: str, 
 async def get_user_projects(session: AsyncSession, user_id: int):
     """Obtiene todos los proyectos donde el usuario tiene membresía."""
     from sqlmodel import select
-    from app.models import Project, Membership, Role
 
     result = await session.exec(
         select(Project, Membership.role)
@@ -93,10 +94,11 @@ async def get_user_projects(session: AsyncSession, user_id: int):
     return result.all()
 
 
-async def get_project_with_membership(session: AsyncSession, project_id: int, user_id: int):
+async def get_project_with_membership(
+    session: AsyncSession, project_id: int, user_id: int
+):
     """Obtiene un proyecto y el rol del usuario en él."""
     from sqlmodel import select
-    from app.models import Project, Membership, Role
 
     result = await session.exec(
         select(Project, Membership.role)
@@ -108,7 +110,7 @@ async def get_project_with_membership(session: AsyncSession, project_id: int, us
 
 async def create_project(session: AsyncSession, owner_id: int, name: str):
     """Crea un nuevo proyecto con el usuario como owner."""
-    from app.models import Project, Membership, Role
+    from app.models import Membership, Project, Role
 
     project = Project(owner_id=owner_id, name=name)
     session.add(project)
@@ -132,6 +134,7 @@ async def create_invite(
 ):
     """Crea una invitación para un proyecto."""
     import secrets
+
     from app.models import Invite
 
     token = secrets.token_urlsafe(24)
@@ -151,19 +154,18 @@ async def create_invite(
 async def get_invite(session: AsyncSession, token: str):
     """Obtiene una invitación por su token."""
     from sqlmodel import select
-    from app.models import Invite
 
     result = await session.exec(select(Invite).where(Invite.token == token))
     return result.first()
 
 
-async def use_invite(session: AsyncSession, invite: "Invite", user_id: int):
+async def use_invite(session: AsyncSession, invite: "Invite", user_id: int) -> bool:
     """Registra el uso de una invitación y añade al usuario al proyecto."""
-    from app.models import Membership, Role
-    from datetime import UTC, datetime
+    from sqlmodel import select
+
+    from app.models import Membership
 
     # Verificar si ya es miembro
-    from sqlmodel import select
     existing = await session.exec(
         select(Membership).where(
             Membership.user_id == user_id, Membership.project_id == invite.project_id
@@ -181,10 +183,11 @@ async def use_invite(session: AsyncSession, invite: "Invite", user_id: int):
     return True
 
 
-async def get_membership_role(session: AsyncSession, project_id: int, user_id: int) -> Role | None:
+async def get_membership_role(
+    session: AsyncSession, project_id: int, user_id: int
+) -> Role | None:
     """Obtiene el rol de un usuario en un proyecto."""
     from sqlmodel import select
-    from app.models import Membership, Role
 
     result = await session.exec(
         select(Membership.role).where(

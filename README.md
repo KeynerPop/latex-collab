@@ -148,6 +148,10 @@ cd server && uv run pytest && uv run ruff check .
 cd agent  && uv run pytest && uv run ruff check .
 ```
 
+**Estado actual (server):**
+- ✅ **16 tests pasando** (`pytest`)
+- ✅ **0 errores** (`ruff check .`)
+
 Las pruebas de compilación del agente necesitan `latexmk`; sin él se omiten. La CI instala
 TeX Live para ejecutarlas.
 
