@@ -15,7 +15,34 @@
       --seleccion: #88888840;
       --seleccion-foco: #3b82f655;
       --gutter-texto: #8b8b8b;
+      /* Colores del código LaTeX (modo claro) */
+      --c-comando: #0550ae;
+      --c-argumento: #953800;
+      --c-comentario: #6a737d;
+      --c-matematica: #cf222e;
+      --c-variable: #8250df;
+      --c-numero: #0a7a3d;
+      --c-llave: #8b8b8b;
     }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        /* Colores del código LaTeX (modo oscuro) */
+        --c-comando: #79c0ff;
+        --c-argumento: #ffa657;
+        --c-comentario: #8b949e;
+        --c-matematica: #ff7b72;
+        --c-variable: #d2a8ff;
+        --c-numero: #7ee787;
+        --c-llave: #8b949e;
+      }
+    }
+    #editor .tok-comando { color: var(--c-comando); font-weight: 600; }
+    #editor .tok-argumento { color: var(--c-argumento); }
+    #editor .tok-comentario { color: var(--c-comentario); font-style: italic; }
+    #editor .tok-matematica { color: var(--c-matematica); font-weight: 600; }
+    #editor .tok-variable { color: var(--c-variable); }
+    #editor .tok-numero { color: var(--c-numero); }
+    #editor .tok-llave { color: var(--c-llave); }
     body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
     header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borde); }
     header h1 { font-size: 1rem; margin: 0; }

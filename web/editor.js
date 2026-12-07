@@ -1,16 +1,18 @@
 // Fase 1: CodeMirror 6 + Yjs + y-codemirror.next, sincronizado con el servidor (D2, D4).
 // Fase 3: botón «Compilar» (agente local, D1/D10) y visor PDF.js.
-import { defaultKeymap, indentWithTab } from "@codemirror/commands";
-import { indentUnit, StreamLanguage } from "@codemirror/language";
+import { defaultKeymap, indentLess, insertTab } from "@codemirror/commands";
+import { indentUnit, StreamLanguage, syntaxTree } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
 import {
+  Decoration,
   drawSelection,
   EditorView,
   highlightActiveLine,
   highlightActiveLineGutter,
   keymap,
   lineNumbers,
+  ViewPlugin,
 } from "@codemirror/view";
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import { WebsocketProvider } from "y-websocket";
@@ -46,8 +48,9 @@ function tema(oscuro) {
     {
       // Marco alrededor del editor cuando tiene el foco.
       "&.cm-focused": { outline: "2px solid var(--foco)", outlineOffset: "-2px" },
-      // Cursor propio: del color del texto (siempre contrasta) y más grueso.
-      ".cm-cursor, .cm-dropCursor": { borderLeft: "2px solid currentColor", marginLeft: "-1px" },
+      // Cursor propio: azul fijo (contrasta sobre fondo claro y oscuro, no depende del color
+      // del texto) y más grueso que el de CodeMirror.
+      ".cm-cursor, .cm-dropCursor": { borderLeft: "3px solid #3b82f6", marginLeft: "-1.5px" },
       ".cm-activeLine": { backgroundColor: "var(--linea-activa)" },
       ".cm-activeLineGutter": { backgroundColor: "var(--linea-activa)" },
       ".cm-gutters": {
@@ -63,6 +66,60 @@ function tema(oscuro) {
     { dark: oscuro },
   );
 }
+
+// Colores del código LaTeX. El modo `stex` ya clasifica cada trozo de texto; aquí cada clase se
+// convierte en una clase CSS (tok-*) cuyos colores viven en index.html (paleta en un solo sitio).
+const CLASE_POR_TIPO = {
+  tagName: "tok-comando", // \begin, \section, \alpha, ^, _
+  atom: "tok-argumento", // nombres de entornos, paquetes y opciones
+  comment: "tok-comentario", // % comentario
+  keyword: "tok-matematica", // $, \[, \]
+  "variableName.special": "tok-variable", // variables en modo matemático
+  number: "tok-numero",
+  bracket: "tok-llave", // { } [ ]
+};
+const MARCAS = Object.fromEntries(
+  Object.entries(CLASE_POR_TIPO).map(([tipo, clase]) => [tipo, Decoration.mark({ class: clase })]),
+);
+
+function decorarLatex(view) {
+  const constructor = new RangeSetBuilder();
+  let ultimo = 0;
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(view.state).iterate({
+      from,
+      to,
+      enter(nodo) {
+        const marca = MARCAS[nodo.name];
+        if (marca && nodo.to > nodo.from && nodo.from >= ultimo) {
+          constructor.add(nodo.from, nodo.to, marca);
+          ultimo = nodo.to;
+        }
+      },
+    });
+  }
+  return constructor.finish();
+}
+
+const resaltadoLatex = ViewPlugin.fromClass(
+  class {
+    constructor(view) {
+      this.decorations = decorarLatex(view);
+    }
+
+    update(cambio) {
+      // También se recalcula cuando el analizador avanza (el árbol cambia sin cambiar el texto).
+      if (
+        cambio.docChanged ||
+        cambio.viewportChanged ||
+        syntaxTree(cambio.startState) !== syntaxTree(cambio.state)
+      ) {
+        this.decorations = decorarLatex(cambio.view);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
 
 const compartimentoTema = new Compartment();
 const modoOscuro = window.matchMedia("(prefers-color-scheme: dark)");
@@ -86,18 +143,21 @@ function crearEditor() {
         highlightActiveLine(),
         drawSelection(),
         compartimentoTema.of(tema(modoOscuro.matches)),
-        // Sangría: Tab/Shift-Tab. Dos espacios (convención LaTeX; se ve igual para todos).
-        indentUnit.of("  "),
-        EditorState.tabSize.of(2),
+        // Tab inserta un carácter de tabulación; se muestra con ancho de 4 columnas.
+        indentUnit.of("\t"),
+        EditorState.tabSize.of(4),
         // Deshacer de Yjs (sin history()). Ctrl-M (⌥⇧M en Mac) de defaultKeymap activa/desactiva
         // el modo "Tab sale del editor", para no atrapar a quien navega con teclado.
         keymap.of([
           { key: "Mod-Enter", run: () => (compilar(), true) },
           ...yUndoManagerKeymap,
-          indentWithTab,
+          // Tab: inserta un tab en el cursor (con texto seleccionado, sangra esas líneas).
+          // Shift-Tab: quita un nivel de sangría.
+          { key: "Tab", run: insertTab, shift: indentLess },
           ...defaultKeymap,
         ]),
         StreamLanguage.define(stex),
+        resaltadoLatex,
         EditorView.lineWrapping,
         yCollab(texto, provider.awareness),
       ],
