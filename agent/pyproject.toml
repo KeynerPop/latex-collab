@@ -10,7 +10,7 @@ dependencies = ["fastapi", "uvicorn[standard]"]
 latex-collab-agent = "agent.main:run"
 
 [dependency-groups]
-dev = ["pytest", "httpx", "ruff"]
+dev = ["pytest", "pytest-asyncio", "httpx", "ruff"]
 
 [tool.ruff]
 line-length = 100

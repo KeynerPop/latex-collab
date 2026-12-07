@@ -15,10 +15,12 @@ dependencies = [
     "itsdangerous",
     "jinja2",
     "cryptography",
+    "aiosqlite",
+    "greenlet",
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "pytest-asyncio", "ruff"]
 
 [tool.ruff]
 line-length = 100
