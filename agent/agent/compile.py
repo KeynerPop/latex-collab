@@ -91,11 +91,18 @@ def validar_nombre(nombre: str) -> PurePosixPath:
     return ruta
 
 
-def escribir_archivos(directorio: Path, archivos: dict[str, str]) -> None:
+def validar_archivos(archivos: dict[str, str]) -> None:
+    """Valida cantidad, tamaño y nombres sin tocar el disco."""
     if len(archivos) > MAX_ARCHIVOS:
         raise ArchivoInvalido(f"demasiados archivos (máximo {MAX_ARCHIVOS})")
     if sum(len(c.encode()) for c in archivos.values()) > MAX_BYTES_TOTAL:
         raise ArchivoInvalido("el proyecto supera el tamaño máximo")
+    for nombre in archivos:
+        validar_nombre(nombre)
+
+
+def escribir_archivos(directorio: Path, archivos: dict[str, str]) -> None:
+    validar_archivos(archivos)
     raiz = directorio.resolve()
     for nombre, contenido in archivos.items():
         destino = (raiz / validar_nombre(nombre)).resolve()
@@ -134,6 +141,7 @@ def _matar_arbol(proc: subprocess.Popen) -> None:
             os.killpg(proc.pid, signal.SIGKILL)
     except (OSError, subprocess.TimeoutExpired):
         proc.kill()
+
 
 def _entorno_seguro() -> dict[str, str]:
     """Entorno de TeX que limita la lectura de archivos al directorio del proyecto.
@@ -186,6 +194,7 @@ def compilar(
         raise ArchivoInvalido("el archivo principal debe ser .tex")
     if principal not in archivos:
         raise ArchivoInvalido("el archivo principal no está entre los archivos enviados")
+    validar_archivos(archivos)  # antes de buscar latexmk: entrada inválida -> 422, no 503
     latexmk = shutil.which("latexmk")
     if latexmk is None:
         raise LatexmkNoDisponible("latexmk no está en el PATH")
