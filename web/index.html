@@ -5,11 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LaTeX Collab</title>
   <style>
-    :root { color-scheme: light dark; --borde: #8884; }
+    :root {
+      color-scheme: light dark;
+      --borde: #8884;
+      /* Paleta del editor (pendiente: rediseñarla, ver notas). Colores translúcidos: sirven
+         igual en modo claro y oscuro. */
+      --foco: #3b82f6;
+      --linea-activa: #8888881f;
+      --seleccion: #88888840;
+      --seleccion-foco: #3b82f655;
+      --gutter-texto: #8b8b8b;
+    }
     body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
     header { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borde); }
     header h1 { font-size: 1rem; margin: 0; }
     #estado { margin-left: auto; font-size: .85rem; opacity: .8; }
+    #ayuda { font-size: .8rem; opacity: .6; }
     #editor { flex: 1; min-height: 0; }
     #editor .cm-editor { height: 100%; }
     #editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; }
@@ -18,6 +29,7 @@
 <body>
   <header>
     <h1>LaTeX Collab</h1>
+    <span id="ayuda">Tab: sangrar · Ctrl+M (Mac: ⌥⇧M): Tab sale del editor</span>
     <span id="estado">Conectando…</span>
   </header>
   <div id="editor"></div>
