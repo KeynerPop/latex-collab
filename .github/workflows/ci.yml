@@ -12,6 +12,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+      - name: Instalar TeX Live (solo agente)
+        if: matrix.project == 'agent'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends latexmk texlive-latex-base texlive-latex-recommended
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run pytest
