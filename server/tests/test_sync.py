@@ -11,7 +11,7 @@ from pycrdt import (
 
 from app.main import app
 from app.models import Role
-from app.sync.permissions import es_mensaje_de_escritura, obtener_rol
+from app.sync.permissions import es_mensaje_de_escritura, set_resolver_rol
 from app.sync.rooms import PLANTILLA, AlmacenProyectos
 
 URL = "/ws/proyecto/1"
@@ -21,11 +21,11 @@ URL = "/ws/proyecto/1"
 def db_temporal(tmp_path, monkeypatch):
     monkeypatch.setattr(AlmacenProyectos, "db_path", str(tmp_path / "ydocs.db"))
     yield
-    app.dependency_overrides.clear()
+    set_resolver_rol(None)
 
 
 def con_rol(rol: Role | None):
-    app.dependency_overrides[obtener_rol] = lambda: rol
+    set_resolver_rol(lambda websocket, project_id: rol)
 
 
 def sincronizar(ws, doc: Doc) -> None:
@@ -51,6 +51,7 @@ def escribir(ws, doc: Doc, extra: str) -> None:
 
 
 def test_proyecto_nuevo_trae_main_tex():
+    con_rol(Role.editor)
     with TestClient(app) as c, c.websocket_connect(URL) as ws:
         doc = Doc()
         sincronizar(ws, doc)
@@ -58,6 +59,7 @@ def test_proyecto_nuevo_trae_main_tex():
 
 
 def test_dos_editores_se_ven():
+    con_rol(Role.editor)
     with TestClient(app) as c:
         with c.websocket_connect(URL) as ws_a, c.websocket_connect(URL) as ws_b:
             a, b = Doc(), Doc()
@@ -70,6 +72,7 @@ def test_dos_editores_se_ven():
 
 
 def test_lector_no_puede_escribir():
+    con_rol(Role.editor)
     with TestClient(app) as c:
         with c.websocket_connect(URL) as ws_a:  # editor mantiene la sala abierta
             a = Doc()
@@ -95,6 +98,7 @@ def test_sin_acceso_cierra_la_conexion():
 
 
 def test_el_documento_sobrevive_al_reinicio():
+    con_rol(Role.editor)
     with TestClient(app) as c, c.websocket_connect(URL) as ws:
         d = Doc()
         sincronizar(ws, d)

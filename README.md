@@ -3,27 +3,33 @@
 Alternativa libre a Overleaf: edición simultánea en tiempo real, compilación en la
 máquina de cada usuario y respaldo opcional en el GitHub del usuario.
 
-> Estado: **fase 3 completada** (edición colaborativa con persistencia, agente local de
-> compilación y visor PDF en la página). Ver `docs/propuesta_proyecto.tex` para la
-> propuesta completa, el plan por fases y las decisiones de diseño (D1–D12).
+> Estado: **fase 4 completada** (modelo de datos, invitaciones, verificación de permisos en
+> servidor). Ver `docs/propuesta_proyecto.tex` para la propuesta completa, el plan por fases
+> y las decisiones de diseño (D1–D12).
 
 ## Qué funciona hoy
 
-- Edición simultánea del mismo documento por varias personas, con cursores y presencia.
-- Los documentos se guardan en SQLite y sobreviven a reinicios del servidor.
-- Compilación local con `latexmk` (pdfLaTeX, XeLaTeX o LuaLaTeX) mediante un agente en
-  `127.0.0.1`, y vista previa del PDF con PDF.js en la misma página.
-- Registro de compilación y mensajes claros cuando el agente no está disponible, el token
-  es inválido o la compilación falla.
+- **Edición colaborativa en tiempo real**: varias personas editan el mismo documento
+  simultáneamente, con cursores y presencia visibles (Yjs + pycrdt-websocket).
+- **Persistencia en SQLite**: los documentos sobreviven a reinicios del servidor.
+- **Compilación local**: cada usuario compila con su propio TeX Live (`latexmk`) mediante
+  un agente en `127.0.0.1:8765`; PDF.js muestra el resultado en la misma página.
+- **Modelo de datos y permisos (fase 4)**:
+  - Usuarios, proyectos, membresías (owner / editor / viewer), invitaciones con rol,
+    expiración y límite de usos.
+  - Verificación de permisos en el **handshake WebSocket** (lector no puede escribir,
+    se descarta en el servidor — D7).
+  - API REST: listar/crear proyectos, crear/ver/aceptar invitaciones.
+- **Seguridad del agente** (D10): token aleatorio, solo `127.0.0.1`, CORS estricto,
+  sin `shell-escape`, validación de nombres y tamaños, timeout configurable.
 
-Todavía **no** hay login ni permisos por proyecto (fases 4 y 5): por ahora todos entran
-como editores.
+Todavía **no** hay login con GitHub ni respaldo en GitHub (fases 5 y 8+).
 
 ## Estructura
 
 | Carpeta   | Contenido |
 |-----------|-----------|
-| `server/` | Backend FastAPI: API, autenticación con GitHub, sincronización (pycrdt-websocket), SQLite |
+| `server/` | Backend FastAPI: API, sincronización (pycrdt-websocket), SQLite, invitaciones, permisos |
 | `agent/`  | Agente local que compila con `latexmk` (corre en la máquina de cada usuario) |
 | `web/`    | JavaScript mínimo: editor CodeMirror 6 + Yjs y visor PDF.js |
 | `docs/`   | Propuesta y documentación |
@@ -37,7 +43,7 @@ como editores.
 
 ## Puesta en marcha (desarrollo)
 
-Abre dos terminales en la raíz del repositorio.
+Abre **tres terminales** en la raíz del repositorio (o dos si usas el modo desarrollo).
 
 **Terminal 1: servidor** (`http://127.0.0.1:8000`)
 
@@ -61,13 +67,18 @@ Al arrancar, el agente imprime un token:
 Token del agente (pégalo en la página): ...
 ```
 
+### Modo desarrollo (sin login GitHub)
+
+Por defecto `LATEXCOLLAB_DEV=1` permite entrar como editor sin autenticar.
+Para exigir login real (cuando se implemente fase 5), pon `LATEXCOLLAB_DEV=0`.
+
 ### Sin uv
 
 Dentro de un entorno virtual:
 
 ```bash
 # server
-pip install fastapi "uvicorn[standard]" sqlmodel pycrdt pycrdt-websocket authlib httpx itsdangerous jinja2 cryptography
+pip install fastapi "uvicorn[standard]" sqlmodel pycrdt pycrdt-websocket authlib httpx itsdangerous jinja2 cryptography aiosqlite greenlet
 python -m uvicorn app.main:app --reload
 
 # agent
@@ -90,9 +101,24 @@ curl http://127.0.0.1:8765/health   # agente (debe decir "latexmk_disponible": t
 3. Escribe en el editor y pulsa **Compilar** (o `Ctrl+Enter`; en Mac, `⌘+Enter`).
 4. Para probar la colaboración, abre la misma dirección en otra pestaña. Con `/?p=2` se abre
    otro proyecto.
+5. (Fase 4) Crea invitaciones vía API para dar acceso `editor` o `viewer` a otros usuarios.
 
 El indicador «Agente» de la cabecera muestra si el agente está conectado y si tiene
 `latexmk`.
+
+## API REST (fase 4)
+
+| Método | Endpoint | Descripción |
+|--------|----------|-------------|
+| `GET`  | `/api/proyectos` | Lista proyectos del usuario autenticado |
+| `POST` | `/api/proyectos` | Crea un proyecto (usuario → owner) |
+| `GET`  | `/api/proyectos/{id}` | Detalle del proyecto (si tienes acceso) |
+| `POST` | `/api/proyectos/{id}/invitaciones` | Crea invitación (owner/editor) |
+| `GET`  | `/api/invitaciones/{token}` | Ver invitación (público) |
+| `POST` | `/api/invitaciones/{token}/aceptar` | Aceptar invitación y unirse al proyecto |
+
+Autenticación: cookie de sesión firmada (`session`). En desarrollo no se requiere (ver
+`LATEXCOLLAB_DEV`).
 
 ## Configuración
 
@@ -100,7 +126,8 @@ Variables de entorno opcionales:
 
 | Variable | Dónde | Para qué |
 |----------|-------|----------|
-| `LATEXCOLLAB_DB` | servidor | Ruta del archivo SQLite (por defecto `ydocs.db`) |
+| `LATEXCOLLAB_DB` | servidor | Ruta del archivo SQLite (por defecto `latex_collab.db`) |
+| `LATEXCOLLAB_DEV` | servidor | `1` = modo desarrollo (sin login), `0` = exigir autenticación |
 | `LATEXCOLLAB_AGENT_TOKEN` | agente | Token fijo, útil en desarrollo para no pegar uno nuevo cada vez |
 | `LATEXCOLLAB_ORIGENES` | agente | Orígenes permitidos, separados por comas (por defecto `http://127.0.0.1:8000,http://localhost:8000`) |
 | `LATEXCOLLAB_TIMEOUT` | agente | Tiempo máximo de compilación en segundos (por defecto 60) |
