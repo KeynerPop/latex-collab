@@ -17,22 +17,63 @@
       --gutter-texto: #8b8b8b;
     }
     body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
-    header { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borde); }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borde); }
     header h1 { font-size: 1rem; margin: 0; }
+    header label { font-size: .85rem; display: flex; align-items: center; gap: .35rem; }
+    header input, header select, header button { font: inherit; font-size: .85rem; padding: .25rem .5rem; }
+    #token { width: 11rem; }
+    #compilar { font-weight: 600; cursor: pointer; }
+    #compilar:disabled { cursor: default; opacity: .6; }
     #estado { margin-left: auto; font-size: .85rem; opacity: .8; }
+    #estado-agente { font-size: .8rem; opacity: .8; }
+    [data-tipo="ok"] { color: #2e9e5b; }
+    [data-tipo="error"] { color: #d6453d; }
     #ayuda { font-size: .8rem; opacity: .6; }
-    #editor { flex: 1; min-height: 0; }
+    #mensaje { margin: 0; padding: .4rem 1rem; font-size: .85rem; border-bottom: 1px solid var(--borde); }
+    main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+    #editor { min-height: 0; min-width: 0; border-right: 1px solid var(--borde); }
     #editor .cm-editor { height: 100%; }
     #editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    #panel-pdf { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+    #visor { flex: 1; min-height: 0; overflow: auto; padding: 12px; background: #8882; }
+    #visor canvas { display: block; margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px #0004; }
+    #vacio { margin: 2rem auto; opacity: .6; font-size: .9rem; text-align: center; }
+    #detalle-log { border-top: 1px solid var(--borde); font-size: .8rem; }
+    #detalle-log summary { padding: .3rem 1rem; cursor: pointer; }
+    #log { margin: 0; padding: .5rem 1rem; max-height: 30vh; overflow: auto; white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      #editor { border-right: 0; border-bottom: 1px solid var(--borde); }
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>LaTeX Collab</h1>
+    <label>Token del agente <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Motor
+      <select id="motor">
+        <option value="pdflatex">pdfLaTeX</option>
+        <option value="xelatex">XeLaTeX</option>
+        <option value="lualatex">LuaLaTeX</option>
+      </select>
+    </label>
+    <button id="compilar" type="button" disabled title="Ctrl+Enter (⌘+Enter en Mac)">Compilar</button>
+    <span id="estado-agente">Agente: comprobando…</span>
     <span id="ayuda">Tab: sangrar · Ctrl+M (Mac: ⌥⇧M): Tab sale del editor</span>
     <span id="estado">Conectando…</span>
   </header>
-  <div id="editor"></div>
+  <p id="mensaje" hidden></p>
+  <main>
+    <div id="editor"></div>
+    <section id="panel-pdf">
+      <div id="visor"><p id="vacio">El PDF aparecerá aquí al compilar.</p></div>
+      <details id="detalle-log">
+        <summary>Registro de compilación</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+  </main>
 
   <!-- Prototipo: módulos desde CDN con versiones fijas (todas con más de 14 días de antigüedad).
        Todo comparte UNA sola copia de yjs y de @codemirror/state|view (por eso "external").
