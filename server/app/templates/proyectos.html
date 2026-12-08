@@ -1,40 +1,50 @@
 {% extends "base.html" %}
 
-{% block title %}Mis proyectos - LaTeX Collab{% endblock %}
+{% block title %}Proyectos - LaTeX Collab{% endblock %}
 
 {% block content %}
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-  <h1>Mis proyectos</h1>
-  <a href="/proyectos/nuevo" class="btn btn-primary">Nuevo proyecto</a>
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-6); flex-wrap: wrap; gap: var(--space-3);">
+  <h1 style="font-size: var(--text-2xl); font-weight: 500; margin: 0; letter-spacing: -0.02em;">Proyectos</h1>
+  <a href="/proyectos/nuevo" class="btn btn-primary">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Nuevo proyecto
+  </a>
 </div>
 
 {% if proyectos %}
-  {% for proyecto in proyectos %}
-    <div class="card">
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
-        <div>
-          <h3 style="margin: 0 0 .5rem 0;">{{ proyecto.name }}</h3>
+  <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+    {% for proyecto in proyectos %}
+      <article class="card" style="display: grid; grid-template-columns: 1fr auto; gap: var(--space-5); align-items: start; padding: var(--space-5);">
+        <div style="min-width: 0;">
+          <h2 style="margin: 0 0 var(--space-2) 0; font-size: var(--text-lg); font-weight: 500; letter-spacing: -0.01em;">{{ proyecto.name }}</h2>
           <div class="project-meta">
             <span class="role-badge role-{{ proyecto.role }}">{{ proyecto.role }}</span>
             {% if proyecto.github_repo %}
-              <span>📦 {{ proyecto.github_repo }}</span>
+              <span style="display: inline-flex; align-items: center; gap: var(--space-1); font-family: var(--font-mono); font-size: var(--text-xs);">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19c8.837 0 16-7.163 16-16S20.837 3 12 3 0 10.163 0 19s7.163 16 16 16z"/><path d="M12 9v8"/><path d="M9 12h6"/></svg>
+                {{ proyecto.github_repo }}
+              </span>
             {% endif %}
-            <span>Creado: {{ proyecto.created_at.strftime('%Y-%m-%d') if proyecto.created_at else '—' }}</span>
+            <span style="font-family: var(--font-mono); font-size: var(--text-xs);">Creado: {{ proyecto.created_at.strftime('%Y-%m-%d') if proyecto.created_at else '—' }}</span>
           </div>
         </div>
-        <div style="display: flex; gap: .5rem; flex-wrap: wrap;">
+        <div style="display: flex; gap: var(--space-2); flex-wrap: wrap; flex-shrink: 0;">
           <a href="/proyecto/{{ proyecto.id }}" class="btn btn-primary">Abrir editor</a>
           {% if proyecto.role == 'owner' %}
-            <a href="/proyecto/{{ proyecto.id }}/config" class="btn">Configuración</a>
+            <a href="/proyecto/{{ proyecto.id }}/config" class="btn btn-secondary">Configuración</a>
           {% endif %}
         </div>
-      </div>
-    </div>
-  {% endfor %}
+      </article>
+    {% endfor %}
+  </div>
 {% else %}
-  <div class="card" style="text-align: center; padding: 3rem;">
-    <p style="margin: 0 0 1rem 0; opacity: .7;">No tienes proyectos aún.</p>
-    <a href="/proyectos/nuevo" class="btn btn-primary">Crear mi primer proyecto</a>
+  <div class="card" style="text-align: center; padding: var(--space-12) var(--space-6);">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin: 0 auto var(--space-4); color: var(--text-subtle);" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+    <p style="margin: 0 0 var(--space-5) 0; color: var(--text-muted);">No tienes proyectos aún.</p>
+    <a href="/proyectos/nuevo" class="btn btn-primary">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Crear mi primer proyecto
+    </a>
   </div>
 {% endif %}
 {% endblock %}

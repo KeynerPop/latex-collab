@@ -3,7 +3,7 @@ name = "latex-collab-server"
 version = "0.1.0"
 description = "Servidor de colaboración para el editor LaTeX"
 requires-python = ">=3.11"
-license = { file = "../LICENSE" }
+license = { text = "PolyForm Noncommercial 1.0.0" }
 dependencies = [
     "fastapi",
     "uvicorn[standard]",

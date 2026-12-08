@@ -89,8 +89,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="LaTeX Collab Server", lifespan=lifespan)
 
-# Middleware de sesiones firmadas en cookie
-app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=False)
+# Middleware de sesiones firmadas en cookie (https_only=True en producción con TLS)
+app.add_middleware(
+    SessionMiddleware, secret_key=settings.secret_key, https_only=not settings.dev_mode
+)
 # Permite method override via _method en formularios POST
 app.add_middleware(MethodOverrideMiddleware)
 

@@ -4,7 +4,7 @@
 import { defaultKeymap, indentLess, insertTab } from "@codemirror/commands";
 import { indentUnit, StreamLanguage, syntaxTree } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
-import { Compartment, EditorState, RangeSetBuilder } from "@codemirror/state";
+import { Compartment, EditorState, RangeSetBuilder, StateField } from "@codemirror/state";
 import {
   Decoration,
   drawSelection,
@@ -33,7 +33,7 @@ const ydoc = new Y.Doc();
 const provider = new WebsocketProvider(`${esquema}://${location.host}/ws/proyecto`, proyecto, ydoc);
 
 // Presencia: nombre y color del usuario de GitHub (fase 5).
-const color = CONFIG.userColor ?? "#3b82f6";
+const color = CONFIG.userColor ?? "var(--accent)";
 provider.awareness.setLocalStateField("user", {
   name: CONFIG.userName ?? `Usuario-${Math.floor(1000 + Math.random() * 9000)}`,
   color,
@@ -45,21 +45,20 @@ provider.on("status", ({ status }) => {
 });
 
 // Tema: hace visible DÓNDE se escribe. El cursor por defecto de CodeMirror es negro y en modo
-// oscuro no se ve. Los colores salen de las variables CSS de index.html (paleta en un solo sitio).
+// oscuro no se ve. Los colores salen de las variables CSS (paleta en un solo sitio).
 function tema(oscuro) {
   return EditorView.theme(
     {
       // Marco alrededor del editor cuando tiene el foco.
-      "&.cm-focused": { outline: "2px solid var(--foco)", outlineOffset: "-2px" },
-      // Cursor propio: azul fijo (contrasta sobre fondo claro y oscuro, no depende del color
-      // del texto) y más grueso que el de CodeMirror.
-      ".cm-cursor, .cm-dropCursor": { borderLeft: "3px solid #3b82f6", marginLeft: "-1.5px" },
+      "&.cm-focused": { outline: "none", boxShadow: "inset 0 0 0 1px var(--focus)" },
+      // Cursor propio: usa el accent CSS variable
+      ".cm-cursor, .cm-dropCursor": { borderLeft: "2px solid var(--accent)", marginLeft: "-1px" },
       ".cm-activeLine": { backgroundColor: "var(--linea-activa)" },
       ".cm-activeLineGutter": { backgroundColor: "var(--linea-activa)" },
       ".cm-gutters": {
-        backgroundColor: "transparent",
+        backgroundColor: "var(--bg-raised)",
         color: "var(--gutter-texto)",
-        borderRight: "1px solid var(--borde)",
+        borderRight: "1px solid var(--border)",
       },
       ".cm-selectionBackground": { background: "var(--seleccion)" },
       "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground": {
@@ -124,7 +123,71 @@ const resaltadoLatex = ViewPlugin.fromClass(
   { decorations: (plugin) => plugin.decorations },
 );
 
+// ───────────────────────── Fase 6: marcado de errores/advertencias (ViewPlugin compatible) ─────────────────────────
+// Decoración de línea para resaltar la línea con error/warning
+function decoracionLinea(tipo) {
+  return Decoration.line({
+    class: `cm-line-${tipo}`,
+    attributes: { "data-problema-tipo": tipo },
+  });
+}
+
+// Widget para el marcador en el gutter (se inserta al inicio de la línea)
+function marcadorWidget(tipo, mensaje) {
+  const span = document.createElement("span");
+  span.textContent = tipo === "error" ? "●" : "◆";
+  span.style.color = tipo === "error" ? "var(--error)" : "var(--success)";
+  span.style.fontSize = "1.1em";
+  span.style.lineHeight = "1";
+  span.style.marginRight = "0.5em";
+  span.title = mensaje;
+  return Decoration.widget({ widget: span, side: -1 });
+}
+
+// Construye decoraciones a partir de la lista de problemas
+function construirDecoracionesProblemas(problemas, doc) {
+  const builder = new RangeSetBuilder();
+  for (const p of problemas) {
+    if (p.archivo !== ARCHIVO && p.archivo !== "main.tex") continue;
+    const linea = Math.max(1, Math.min(p.linea, doc.lines));
+    const desde = doc.line(linea).from;
+    const hasta = doc.line(linea).to;
+    builder.add(desde, desde, marcadorWidget(p.tipo, p.mensaje));
+    builder.add(desde, hasta, decoracionLinea(p.tipo));
+  }
+  return builder.finish();
+}
+
+// Variable simple para guardar los problemas actuales (evita StateEffect incompatible con y-codemirror.next)
+let problemasActuales = [];
+
+// ViewPlugin que renderiza los problemas leyendo la variable externa
+const problemasPlugin = ViewPlugin.fromClass(
+  class {
+    constructor(view) {
+      this.decorations = construirDecoracionesProblemas(problemasActuales, view.state.doc);
+    }
+
+    update(update) {
+      if (update.docChanged || update.viewportChanged) {
+        this.decorations = construirDecoracionesProblemas(problemasActuales, update.view.state.doc);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations }
+);
+
+// Función para actualizar problemas y forzar re-render
+function setProblemas(problemas) {
+  problemasActuales = Array.isArray(problemas) ? problemas : [];
+  if (editor) {
+    // Forzar actualización del ViewPlugin sin usar StateEffect
+    editor.dispatch({ effects: EditorView.scrollIntoView(0) });
+  }
+}
+
 const compartimentoTema = new Compartment();
+const compartimentoProblemas = new Compartment();
 const modoOscuro = window.matchMedia("(prefers-color-scheme: dark)");
 
 let editor = null;
@@ -160,6 +223,7 @@ function crearEditor() {
     resaltadoLatex,
     EditorView.lineWrapping,
     yCollab(texto, provider.awareness),
+    compartimentoProblemas.of(problemasPlugin),
   ];
 
   if (esLector) {
@@ -207,6 +271,11 @@ const mensaje = document.getElementById("mensaje");
 const visor = document.getElementById("visor");
 const detalleLog = document.getElementById("detalle-log");
 const textoLog = document.getElementById("log");
+const btnDescargar = document.getElementById("btn-descargar");
+const btnZoomIn = document.getElementById("btn-zoom-in");
+const btnZoomOut = document.getElementById("btn-zoom-out");
+const btnZoomReset = document.getElementById("btn-zoom-reset");
+const zoomInfo = document.getElementById("zoom-info");
 
 try {
   campoToken.value = sessionStorage.getItem("token-agente") ?? "";
@@ -271,30 +340,74 @@ async function cargarPdfjs() {
 }
 
 let versionVisor = 0;
+let pdfBytesActuales = null;
+let pdfDoc = null;
+let zoomLevel = 1.0;
+const ZOOM_STEP = 0.2;
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3.0;
+
 async function mostrarPdf(bytes) {
+  pdfBytesActuales = bytes;
   const mia = ++versionVisor;
   const lib = await cargarPdfjs();
-  const pdf = await lib.getDocument({ data: bytes }).promise;
-  const ancho = visor.clientWidth - 24; // margen del visor
+  pdfDoc = await lib.getDocument({ data: bytes }).promise;
+  await renderizarPdf(mia);
+  if (btnDescargar) btnDescargar.disabled = false;
+  actualizarZoomUI();
+}
+
+async function renderizarPdf(version) {
+  if (!pdfDoc) return;
+  const ancho = visor.clientWidth - 24;
   const escalaPantalla = window.devicePixelRatio || 1;
+  const escalaBase = Math.max(ancho, 200) / (await pdfDoc.getPage(1)).getViewport({ scale: 1 }).width;
+  const escalaFinal = escalaBase * zoomLevel * escalaPantalla;
   const paginas = [];
-  for (let n = 1; n <= pdf.numPages; n++) {
-    const pagina = await pdf.getPage(n);
-    const base = pagina.getViewport({ scale: 1 });
-    const escala = Math.max(ancho, 200) / base.width;
-    const vista = pagina.getViewport({ scale: escala * escalaPantalla });
+  for (let n = 1; n <= pdfDoc.numPages; n++) {
+    const pagina = await pdfDoc.getPage(n);
+    const vista = pagina.getViewport({ scale: escalaFinal / escalaPantalla });
     const lienzo = document.createElement("canvas");
     lienzo.width = Math.floor(vista.width);
     lienzo.height = Math.floor(vista.height);
     lienzo.style.width = `${Math.floor(vista.width / escalaPantalla)}px`;
     lienzo.style.height = `${Math.floor(vista.height / escalaPantalla)}px`;
     await pagina.render({ canvasContext: lienzo.getContext("2d"), viewport: vista }).promise;
-    if (mia !== versionVisor) return; // llegó una compilación más reciente
+    if (version !== versionVisor) return;
     paginas.push(lienzo);
   }
-  const scroll = visor.scrollTop; // conserva la posición al recompilar
+  const scroll = visor.scrollTop;
   visor.replaceChildren(...paginas);
   visor.scrollTop = scroll;
+}
+
+function cambiarZoom(delta) {
+  zoomLevel = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, zoomLevel + delta));
+  actualizarZoomUI();
+  if (pdfDoc) renderizarPdf(versionVisor);
+}
+
+function resetZoom() {
+  zoomLevel = 1.0;
+  actualizarZoomUI();
+  if (pdfDoc) renderizarPdf(versionVisor);
+}
+
+function actualizarZoomUI() {
+  if (zoomInfo) zoomInfo.textContent = `${Math.round(zoomLevel * 100)}%`;
+  if (btnZoomIn) btnZoomIn.disabled = zoomLevel >= ZOOM_MAX;
+  if (btnZoomOut) btnZoomOut.disabled = zoomLevel <= ZOOM_MIN;
+}
+
+function descargarPdf() {
+  if (!pdfBytesActuales) return;
+  const blob = new Blob([pdfBytesActuales], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${CONFIG.proyectoNombre ?? "documento"}.pdf`;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 const ERRORES_HTTP = {
@@ -349,6 +462,10 @@ async function compilar() {
       return;
     }
     const r = await respuesta.json();
+    // Fase 6: actualizar problemas en el editor (variable simple + ViewPlugin)
+    if (editor && Array.isArray(r.problemas)) {
+      setProblemas(r.problemas);
+    }
     textoLog.textContent = `${r.salida ?? ""}\n\n----- ${PRINCIPAL.replace(/\.tex$/, "")}.log -----\n${r.log ?? ""}`;
     if (r.tiempo_agotado) {
       avisar("La compilación superó el tiempo límite y se canceló.", "error");
@@ -379,4 +496,8 @@ function restaurarBoton() {
 }
 
 botonCompilar.addEventListener("click", compilar);
+if (btnDescargar) btnDescargar.addEventListener("click", descargarPdf);
+if (btnZoomIn) btnZoomIn.addEventListener("click", () => cambiarZoom(ZOOM_STEP));
+if (btnZoomOut) btnZoomOut.addEventListener("click", () => cambiarZoom(-ZOOM_STEP));
+if (btnZoomReset) btnZoomReset.addEventListener("click", resetZoom);
 comprobarAgente();

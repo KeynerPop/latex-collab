@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from agent.logparser import Problema, parsear_log
+
 MOTORES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
 
 EXTENSIONES_PERMITIDAS = {
@@ -58,6 +60,7 @@ class Resultado:
     salida: str
     tiempo_ms: int
     tiempo_agotado: bool = False
+    problemas: list[Problema] = None
 
     def a_dict(self) -> dict:
         return {
@@ -69,6 +72,7 @@ class Resultado:
             "tiempo_ms": self.tiempo_ms,
             "tiempo_agotado": self.tiempo_agotado,
             "shell_escape": False,
+            "problemas": [p.a_dict() for p in (self.problemas or [])],
         }
 
 
@@ -211,16 +215,18 @@ def compilar(
             base = directorio / ruta_principal.with_suffix("")
             pdf = base.with_suffix(".pdf")
             log = base.with_suffix(".log")
+            log_bytes = log.read_bytes()[:MAX_LOG] if log.exists() else b""
+            log_texto = log_bytes.decode("utf-8", errors="replace")
+            problemas = parsear_log(log_texto)
             return Resultado(
                 ok=codigo == 0 and pdf.exists(),
                 returncode=codigo,
                 pdf=pdf.read_bytes() if pdf.exists() else None,
-                log=log.read_bytes()[:MAX_LOG].decode("utf-8", errors="replace")
-                if log.exists()
-                else "",
+                log=log_texto,
                 salida=salida[-MAX_SALIDA:],
                 tiempo_ms=ms,
                 tiempo_agotado=agotado,
+                problemas=problemas,
             )
     finally:
         _candado.release()

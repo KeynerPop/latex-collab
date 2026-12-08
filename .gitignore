@@ -20,3 +20,6 @@ node_modules/
 *.fdb_latexmk
 *.bbl
 *.blg
+
+# Planes internos (no subir)
+PLAN_MULTI_DISPOSITIVO.md

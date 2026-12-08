@@ -3,28 +3,34 @@
 {% block title %}Configuración - {{ proyecto.name }} - LaTeX Collab{% endblock %}
 
 {% block content %}
-<div style="max-width: 700px; margin: 0 auto;">
-  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-    <h1>Configuración de {{ proyecto.name }}</h1>
-    <a href="/proyecto/{{ proyecto.id }}" class="btn">← Volver al editor</a>
+<div style="max-width: 720px; margin: 0 auto;">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-6); flex-wrap: wrap; gap: var(--space-3);">
+    <h1 style="font-size: var(--text-2xl); font-weight: 500; margin: 0; letter-spacing: -0.02em;">Configuración de {{ proyecto.name }}</h1>
+    <a href="/proyecto/{{ proyecto.id }}" class="btn btn-secondary">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+      Volver al editor
+    </a>
   </div>
 
-  <div class="card">
-    <h3>Información del proyecto</h3>
+  <article class="card" style="margin-bottom: var(--space-5);">
+    <h2 style="font-size: var(--text-lg); font-weight: 500; margin: 0 0 var(--space-4) 0;">Información del proyecto</h2>
     <div class="project-meta">
       <span class="role-badge role-{{ rol.value }}">{{ rol.value }}</span>
-      <span>ID: {{ proyecto.id }}</span>
+      <span style="font-family: var(--font-mono); font-size: var(--text-xs);">ID: {{ proyecto.id }}</span>
       {% if proyecto.github_repo %}
-        <span>📦 {{ proyecto.github_repo }}</span>
+        <span style="display: inline-flex; align-items: center; gap: var(--space-1); font-family: var(--font-mono); font-size: var(--text-xs);">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 19c8.837 0 16-7.163 16-16S20.837 3 12 3 0 10.163 0 19s7.163 16 16 16z"/><path d="M12 9v8"/><path d="M9 12h6"/></svg>
+          {{ proyecto.github_repo }}
+        </span>
       {% endif %}
-      <span>Creado: {{ proyecto.created_at.strftime('%Y-%m-%d') if proyecto.created_at else '—' }}</span>
+      <span style="font-family: var(--font-mono); font-size: var(--text-xs);">Creado: {{ proyecto.created_at.strftime('%Y-%m-%d') if proyecto.created_at else '—' }}</span>
     </div>
-  </div>
+  </article>
 
-  <div class="card" style="margin-top: 1rem;">
-    <h3>Acciones</h3>
-    <div style="display: flex; gap: .5rem; flex-wrap: wrap;">
-      <a href="/proyecto/{{ proyecto.id }}/invitaciones" class="btn">Gestionar invitaciones</a>
+  <article class="card" style="margin-bottom: var(--space-5);">
+    <h2 style="font-size: var(--text-lg); font-weight: 500; margin: 0 0 var(--space-4) 0;">Acciones</h2>
+    <div style="display: flex; gap: var(--space-3); flex-wrap: wrap;">
+      <a href="/proyecto/{{ proyecto.id }}/invitaciones" class="btn btn-secondary">Gestionar invitaciones</a>
       {% if rol.value == 'owner' %}
         <form action="/api/proyectos/{{ proyecto.id }}" method="post" style="display:inline" onsubmit="return confirm('¿Eliminar proyecto definitivamente?')">
           <input type="hidden" name="_method" value="delete">
@@ -32,11 +38,11 @@
         </form>
       {% endif %}
     </div>
-  </div>
+  </article>
 
-  <div class="card" style="margin-top: 1rem;">
-    <h3>Respaldo en GitHub</h3>
-    <p style="opacity: .7;">Próximamente (Fase 8): conectar repositorio, commits automáticos, importar desde GitHub.</p>
-  </div>
+  <article class="card">
+    <h2 style="font-size: var(--text-lg); font-weight: 500; margin: 0 0 var(--space-4) 0;">Respaldo en GitHub</h2>
+    <p style="margin: 0; color: var(--text-muted); line-height: var(--leading-relaxed);">Próximamente: conectar repositorio, commits automáticos, importar desde GitHub.</p>
+  </article>
 </div>
 {% endblock %}

@@ -3,29 +3,29 @@
 {% block title %}Invitación a {{ project.name }} - LaTeX Collab{% endblock %}
 
 {% block content %}
-<div style="max-width: 500px; margin: 0 auto; text-align: center;">
-  <h1>Invitación a proyecto</h1>
+<div style="max-width: 480px; margin: 0 auto; text-align: center;">
+  <h1 style="font-size: var(--text-2xl); font-weight: 500; margin: 0 0 var(--space-6) 0; letter-spacing: -0.02em;">Invitación a proyecto</h1>
 
-  <div class="card" style="text-align: left;">
-    <h3 style="margin-top: 0;">{{ project.name }}</h3>
-    <p>Se te ha invitado a colaborar en este proyecto como <strong>{{ invite.role.value }}</strong>.</p>
+  <article class="card" style="text-align: left; margin-bottom: var(--space-5);">
+    <h2 style="font-size: var(--text-lg); font-weight: 500; margin: 0 0 var(--space-3) 0;">{{ project.name }}</h2>
+    <p style="margin: 0 0 var(--space-4) 0; color: var(--text-muted); line-height: var(--leading-relaxed);">Se te ha invitado a colaborar en este proyecto como <strong>{{ invite.role.value }}</strong>.</p>
 
     <div class="project-meta">
       <span class="role-badge role-{{ invite.role.value }}">{{ invite.role.value }}</span>
       {% if invite.expires_at %}
-        <span>Expira: {{ invite.expires_at[:10] }}</span>
+        <span style="font-family: var(--font-mono); font-size: var(--text-xs);">Expira: {{ invite.expires_at[:10] }}</span>
       {% endif %}
       {% if invite.max_uses %}
-        <span>Usos restantes: {{ invite.max_uses - invite.uses }}</span>
+        <span style="font-family: var(--font-mono); font-size: var(--text-xs);">Usos restantes: {{ invite.max_uses - invite.uses }}</span>
       {% endif %}
     </div>
-  </div>
+  </article>
 
-  <form method="post" action="/api/invitaciones/{{ invite.token }}/aceptar" style="margin-top: 1rem;">
-    <button type="submit" class="btn btn-primary">Aceptar invitación</button>
+  <form method="post" action="/api/invitaciones/{{ invite.token }}/aceptar" style="margin-bottom: var(--space-5);">
+    <button type="submit" class="btn btn-primary" style="width: 100%;">Aceptar invitación</button>
   </form>
 
-  <p style="margin-top: 1rem; opacity: .7;">
+  <p style="margin: 0; color: var(--text-subtle); font-size: var(--text-sm);">
     <a href="/proyectos">← Volver a mis proyectos</a>
   </p>
 </div>

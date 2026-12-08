@@ -3,17 +3,19 @@
 {% block title %}Nuevo proyecto - LaTeX Collab{% endblock %}
 
 {% block content %}
-<div style="max-width: 500px; margin: 0 auto;">
-  <h1>Nuevo proyecto</h1>
+<div style="max-width: 480px; margin: 0 auto;">
+  <h1 style="font-size: var(--text-2xl); font-weight: 500; margin: 0 0 var(--space-6) 0; letter-spacing: -0.02em;">Nuevo proyecto</h1>
 
-  <form method="post" action="/proyectos/nuevo">
+  <form method="post" action="/proyectos/nuevo" style="display: flex; flex-direction: column; gap: var(--space-5);">
     <div class="form-group">
       <label for="name">Nombre del proyecto</label>
       <input type="text" id="name" name="name" required autocomplete="off" placeholder="Mi documento LaTeX">
     </div>
 
-    <button type="submit" class="btn btn-primary">Crear proyecto</button>
-    <a href="/proyectos" class="btn" style="margin-left: .5rem;">Cancelar</a>
+    <div style="display: flex; gap: var(--space-3); flex-wrap: wrap;">
+      <button type="submit" class="btn btn-primary">Crear proyecto</button>
+      <a href="/proyectos" class="btn btn-secondary">Cancelar</a>
+    </div>
   </form>
 </div>
 {% endblock %}
