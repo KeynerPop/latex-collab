@@ -3,9 +3,9 @@
 Alternativa libre a Overleaf: edición simultánea en tiempo real, compilación en la
 máquina de cada usuario y respaldo opcional en el GitHub del usuario.
 
-> Estado: **fase 4 completada** (modelo de datos, invitaciones, verificación de permisos en
-> servidor). Ver `docs/propuesta_proyecto.tex` para la propuesta completa, el plan por fases
-> y las decisiones de diseño (D1–D12).
+> Estado: **fase 5 completada** (login GitHub, sesiones, lista de mis proyectos). Ver
+> `docs/propuesta_proyecto.tex` para la propuesta completa, el plan por fases y las
+> decisiones de diseño (D1–D12).
 
 ## Qué funciona hoy
 
@@ -20,10 +20,15 @@ máquina de cada usuario y respaldo opcional en el GitHub del usuario.
   - Verificación de permisos en el **handshake WebSocket** (lector no puede escribir,
     se descarta en el servidor — D7).
   - API REST: listar/crear proyectos, crear/ver/aceptar invitaciones.
+- **Login con GitHub y sesiones (fase 5)**:
+  - OAuth 2.0 con GitHub, cookie de sesión firmada.
+  - Página «Mis proyectos» con rol, repo GitHub y fecha de creación.
+  - Creación de proyectos desde la UI.
+  - Ver invitaciones públicas y aceptarlas.
 - **Seguridad del agente** (D10): token aleatorio, solo `127.0.0.1`, CORS estricto,
   sin `shell-escape`, validación de nombres y tamaños, timeout configurable.
 
-Todavía **no** hay login con GitHub ni respaldo en GitHub (fases 5 y 8+).
+Pendiente: respaldo en GitHub (fase 8+) y notificaciones/actividad (fase 7+).
 
 ## Estructura
 
@@ -70,7 +75,7 @@ Token del agente (pégalo en la página): ...
 ### Modo desarrollo (sin login GitHub)
 
 Por defecto `LATEXCOLLAB_DEV=1` permite entrar como editor sin autenticar.
-Para exigir login real (cuando se implemente fase 5), pon `LATEXCOLLAB_DEV=0`.
+Para exigir login real (fase 5 implementada), pon `LATEXCOLLAB_DEV=0`.
 
 ### Sin uv
 
@@ -97,19 +102,34 @@ curl http://127.0.0.1:8765/health   # agente (debe decir "latexmk_disponible": t
 
 1. Abre `http://127.0.0.1:8000/` en el navegador. Usa exactamente esa dirección (o
    `http://localhost:8000/`): el agente solo acepta esos orígenes.
-2. Pega el token del agente en el campo «Token del agente». Se recuerda solo en esa pestaña.
-3. Escribe en el editor y pulsa **Compilar** (o `Ctrl+Enter`; en Mac, `⌘+Enter`).
-4. Para probar la colaboración, abre la misma dirección en otra pestaña. Con `/?p=2` se abre
-   otro proyecto.
-5. (Fase 4) Crea invitaciones vía API para dar acceso `editor` o `viewer` a otros usuarios.
+2. **Modo desarrollo** (`LATEXCOLLAB_DEV=1`, por defecto):
+   - Entra directamente como editor sin autenticar.
+   - Pega el token del agente en el campo «Token del agente». Se recuerda solo en esa pestaña.
+3. **Modo producción** (`LATEXCOLLAB_DEV=0`):
+   - Pulsa «Iniciar sesión con GitHub» y autoriza la aplicación.
+   - Verás la lista «Mis proyectos» con tu rol y repositorio vinculado.
+   - Crea proyectos nuevos desde el botón «Nuevo proyecto».
+   - Acepta invitaciones desde su enlace público.
+4. Escribe en el editor y pulsa **Compilar** (o `Ctrl+Enter`; en Mac, `⌘+Enter`).
+5. Para probar la colaboración, abre la misma dirección en otra pestaña/sesión.
+   Con `/?p=2` se abre otro proyecto.
+6. (Fase 4) Crea invitaciones vía API para dar acceso `editor` o `viewer` a otros usuarios.
 
 El indicador «Agente» de la cabecera muestra si el agente está conectado y si tiene
 `latexmk`.
 
-## API REST (fase 4)
+## API REST (fases 4 y 5)
 
 | Método | Endpoint | Descripción |
 |--------|----------|-------------|
+| `GET`  | `/auth/github` | Iniciar login GitHub (redirige a GitHub) |
+| `GET`  | `/auth/github/callback` | Callback de GitHub (crea sesión) |
+| `POST` | `/auth/logout` | Cerrar sesión |
+| `GET`  | `/proyectos` | Página «Mis proyectos» (HTML) |
+| `GET`  | `/proyectos/nuevo` | Formulario nuevo proyecto (HTML) |
+| `POST` | `/proyectos/nuevo` | Crear proyecto (HTML redirect) |
+| `GET`  | `/invitaciones/{token}` | Ver invitación (HTML) |
+| `POST` | `/invitaciones/{token}/aceptar` | Aceptar invitación (HTML redirect) |
 | `GET`  | `/api/proyectos` | Lista proyectos del usuario autenticado |
 | `POST` | `/api/proyectos` | Crea un proyecto (usuario → owner) |
 | `GET`  | `/api/proyectos/{id}` | Detalle del proyecto (si tienes acceso) |
@@ -117,8 +137,8 @@ El indicador «Agente» de la cabecera muestra si el agente está conectado y si
 | `GET`  | `/api/invitaciones/{token}` | Ver invitación (público) |
 | `POST` | `/api/invitaciones/{token}/aceptar` | Aceptar invitación y unirse al proyecto |
 
-Autenticación: cookie de sesión firmada (`session`). En desarrollo no se requiere (ver
-`LATEXCOLLAB_DEV`).
+Autenticación: cookie de sesión firmada (`session`). En desarrollo (`LATEXCOLLAB_DEV=1`)
+no se requiere.
 
 ## Configuración
 
@@ -150,6 +170,10 @@ cd agent  && uv run pytest && uv run ruff check .
 
 **Estado actual (server):**
 - ✅ **16 tests pasando** (`pytest`)
+- ✅ **0 errores** (`ruff check .`)
+
+**Estado actual (agent):**
+- ✅ **48 tests pasando** (`pytest`)
 - ✅ **0 errores** (`ruff check .`)
 
 Las pruebas de compilación del agente necesitan `latexmk`; sin él se omiten. La CI instala
