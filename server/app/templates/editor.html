@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ proyecto.name }} - LaTeX Collab</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --borde: #8884;
+      /* Paleta del editor (pendiente: rediseñarla, ver notas). Colores translúcidos: sirven
+         igual en modo claro y oscuro. */
+      --foco: #3b82f6;
+      --linea-activa: #8888881f;
+      --seleccion: #88888840;
+      --seleccion-foco: #3b82f655;
+      --gutter-texto: #8b8b8b;
+      /* Colores del código LaTeX (modo claro) */
+      --c-comando: #0550ae;
+      --c-argumento: #953800;
+      --c-comentario: #6a737d;
+      --c-matematica: #cf222e;
+      --c-variable: #8250df;
+      --c-numero: #0a7a3d;
+      --c-llave: #8b8b8b;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        /* Colores del código LaTeX (modo oscuro) */
+        --c-comando: #79c0ff;
+        --c-argumento: #ffa657;
+        --c-comentario: #8b949e;
+        --c-matematica: #ff7b72;
+        --c-variable: #d2a8ff;
+        --c-numero: #7ee787;
+        --c-llave: #8b949e;
+      }
+    }
+    #editor .tok-comando { color: var(--c-comando); font-weight: 600; }
+    #editor .tok-argumento { color: var(--c-argumento); }
+    #editor .tok-comentario { color: var(--c-comentario); font-style: italic; }
+    #editor .tok-matematica { color: var(--c-matematica); font-weight: 600; }
+    #editor .tok-variable { color: var(--c-variable); }
+    #editor .tok-numero { color: var(--c-numero); }
+    #editor .tok-llave { color: var(--c-llave); }
+    body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column; height: 100vh; }
+    header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem 1rem; border-bottom: 1px solid var(--borde); }
+    header h1 { font-size: 1rem; margin: 0; }
+    header label { font-size: .85rem; display: flex; align-items: center; gap: .35rem; }
+    header input, header select, header button { font: inherit; font-size: .85rem; padding: .25rem .5rem; }
+    #token { width: 11rem; }
+    #compilar { font-weight: 600; cursor: pointer; }
+    #compilar:disabled { cursor: default; opacity: .6; }
+    #estado { margin-left: auto; font-size: .85rem; opacity: .8; }
+    #estado-agente { font-size: .8rem; opacity: .8; }
+    [data-tipo="ok"] { color: #2e9e5b; }
+    [data-tipo="error"] { color: #d6453d; }
+    #ayuda { font-size: .8rem; opacity: .6; }
+    #mensaje { margin: 0; padding: .4rem 1rem; font-size: .85rem; border-bottom: 1px solid var(--borde); }
+    main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+    #editor { min-height: 0; min-width: 0; border-right: 1px solid var(--borde); }
+    #editor .cm-editor { height: 100%; }
+    #editor .cm-scroller { font-family: ui-monospace, Menlo, Consolas, monospace; }
+    #panel-pdf { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+    #visor { flex: 1; min-height: 0; overflow: auto; padding: 12px; background: #8882; }
+    #visor canvas { display: block; margin: 0 auto 12px; background: #fff; box-shadow: 0 1px 4px #0004; }
+    #vacio { margin: 2rem auto; opacity: .6; font-size: .9rem; text-align: center; }
+    #detalle-log { border-top: 1px solid var(--borde); font-size: .8rem; }
+    #detalle-log summary { padding: .3rem 1rem; cursor: pointer; }
+    #log { margin: 0; padding: .5rem 1rem; max-height: 30vh; overflow: auto; white-space: pre-wrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    @media (max-width: 800px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      #editor { border-right: 0; border-bottom: 1px solid var(--borde); }
+    }
+  </style>
+  <!-- Prototipo: módulos desde CDN con versiones fijas (todas con más de 14 días de antigüedad).
+       Todo comparte UNA sola copia de yjs y de @codemirror/state|view (por eso "external").
+       Si el proyecto crece, migrar a Vite (ver propuesta, sección 4). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "yjs": "https://esm.sh/yjs@13.6.33",
+      "y-websocket": "https://esm.sh/y-websocket@3.1.0?external=yjs",
+      "y-codemirror.next": "https://esm.sh/y-codemirror.next@0.3.6?external=yjs,@codemirror/state,@codemirror/view",
+      "@codemirror/state": "https://esm.sh/@codemirror/state@6.7.6",
+      "@codemirror/view": "https://esm.sh/@codemirror/view@6.43.15?external=@codemirror/state",
+      "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.11.1?external=@codemirror/state,@codemirror/view",
+      "@codemirror/language": "https://esm.sh/@codemirror/language@6.13.1?external=@codemirror/state,@codemirror/view",
+      "@codemirror/legacy-modes/": "https://esm.sh/@codemirror/legacy-modes@6.5.5/"
+    }
+  }
+  </script>
+  <script type="module">
+    // Inyectar variables de configuración en window para que editor.js las use
+    window.LATEXCOLLAB_CONFIG = {
+      proyectoId: {{ proyecto.id }},
+      proyectoNombre: "{{ proyecto.name }}",
+      userName: "{{ user.display_name or user.login }}",
+      userColor: "{{ user_color }}",
+      rol: "{{ rol.value }}",
+      esLector: {{ 'true' if rol.value == 'viewer' else 'false' }},
+    };
+  </script>
+  <script type="module" src="/editor.js"></script>
+</head>
+<body>
+  <header>
+    <h1><a href="/proyectos" style="text-decoration:none;color:inherit">{{ proyecto.name }}</a></h1>
+    <label>Token del agente <input id="token" type="password" autocomplete="off" spellcheck="false"></label>
+    <label>Motor
+      <select id="motor">
+        <option value="pdflatex">pdfLaTeX</option>
+        <option value="xelatex">XeLaTeX</option>
+        <option value="lualatex">LuaLaTeX</option>
+      </select>
+    </label>
+    {% if rol.value != 'viewer' %}
+      <button id="compilar" type="button" disabled title="Ctrl+Enter (⌘+Enter en Mac)">Compilar</button>
+    {% else %}
+      <button id="compilar" type="button" disabled title="Solo lectura">Compilar (solo lectura)</button>
+    {% endif %}
+    <span id="estado-agente">Agente: comprobando…</span>
+    <span id="ayuda">Tab: sangrar · Ctrl+M (Mac: ⌥⇧M): Tab sale del editor</span>
+    <span id="estado">Conectando…</span>
+  </header>
+  <p id="mensaje" hidden></p>
+  <main>
+    <div id="editor"></div>
+    <section id="panel-pdf">
+      <div id="visor"><p id="vacio">El PDF aparecerá aquí al compilar.</p></div>
+      <details id="detalle-log">
+        <summary>Registro de compilación</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

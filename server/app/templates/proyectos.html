@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Mis proyectos - LaTeX Collab{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+  <h1>Mis proyectos</h1>
+  <a href="/proyectos/nuevo" class="btn btn-primary">Nuevo proyecto</a>
+</div>
+
+{% if proyectos %}
+  {% for proyecto in proyectos %}
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+        <div>
+          <h3 style="margin: 0 0 .5rem 0;">{{ proyecto.name }}</h3>
+          <div class="project-meta">
+            <span class="role-badge role-{{ proyecto.role }}">{{ proyecto.role }}</span>
+            {% if proyecto.github_repo %}
+              <span>📦 {{ proyecto.github_repo }}</span>
+            {% endif %}
+            <span>Creado: {{ proyecto.created_at.strftime('%Y-%m-%d') if proyecto.created_at else '—' }}</span>
+          </div>
+        </div>
+        <div style="display: flex; gap: .5rem; flex-wrap: wrap;">
+          <a href="/proyecto/{{ proyecto.id }}" class="btn btn-primary">Abrir editor</a>
+          {% if proyecto.role == 'owner' %}
+            <a href="/proyecto/{{ proyecto.id }}/config" class="btn">Configuración</a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  {% endfor %}
+{% else %}
+  <div class="card" style="text-align: center; padding: 3rem;">
+    <p style="margin: 0 0 1rem 0; opacity: .7;">No tienes proyectos aún.</p>
+    <a href="/proyectos/nuevo" class="btn btn-primary">Crear mi primer proyecto</a>
+  </div>
+{% endif %}
+{% endblock %}

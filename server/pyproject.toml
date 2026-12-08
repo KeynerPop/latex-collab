@@ -17,6 +17,8 @@ dependencies = [
     "cryptography",
     "aiosqlite",
     "greenlet",
+    "pydantic-settings",
+    "python-multipart",
 ]
 
 [dependency-groups]

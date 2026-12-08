@@ -11,6 +11,7 @@ from itsdangerous import BadSignature, TimestampSigner
 from pycrdt import YMessageType, YSyncMessageType
 from sqlmodel import select
 
+from app.config import settings
 from app.database import obtener_sesion
 from app.models import Membership, Role
 
@@ -18,7 +19,7 @@ from app.models import Membership, Role
 _ESCRITURA = {YSyncMessageType.SYNC_STEP2, YSyncMessageType.SYNC_UPDATE}
 
 # Clave para firmar/verificar la cookie de sesión (debe coincidir con SessionMiddleware)
-SECRET_KEY = "dev-secret-change-in-production"
+SECRET_KEY = settings.secret_key
 SESSION_COOKIE_NAME = "session"
 SESSION_USER_KEY = "user_id"
 SIGNER = TimestampSigner(SECRET_KEY)
@@ -61,7 +62,7 @@ def _extraer_user_id_de_cookie(websocket: WebSocket) -> int | None:
             try:
                 # La cookie de Starlette SessionMiddleware usa itsdangerous.TimestampSigner
                 # El valor está firmado; decodificamos y verificamos
-                datos = SIGNER.unsign(valor.encode(), max_age=30 * 24 * 3600)  # 30 días
+                datos = SIGNER.unsign(valor.encode(), max_age=settings.session_max_age)
                 session_data = json.loads(datos.decode())
                 return session_data.get(SESSION_USER_KEY)
             except (BadSignature, ValueError, json.JSONDecodeError):
@@ -75,8 +76,7 @@ async def _obtener_rol_real(websocket: WebSocket, project_id: int) -> Role | Non
     if user_id is None:
         # MODO DESARROLLO: sin cookie → editor (para probar sin login GitHub).
         # En producción (fase 5+) esto devolverá None y requerirá login.
-        import os
-        if os.environ.get("LATEXCOLLAB_DEV", "1") == "1":
+        if settings.dev_mode:
             return Role.editor
         return None
 

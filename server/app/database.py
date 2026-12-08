@@ -1,16 +1,12 @@
-"""Capa de base de datos: motor, sesión y creación de tablas (fase 4)."""
+"""Capa de base de datos: motor, sesión y creación de tablas (fase 5+)."""
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from app.config import settings
 from app.models import Invite, Membership, Project, Role, User
-
-# Usar SQLite asíncrono con aiosqlite
-RUTA_DB = Path(__file__).resolve().parents[2] / "latex_collab.db"
-DATABASE_URL = f"sqlite+aiosqlite:///{RUTA_DB}"
 
 _engine: AsyncEngine | None = None
 
@@ -19,7 +15,7 @@ def get_engine() -> AsyncEngine:
     """Obtiene el motor de base de datos, creándolo si no existe."""
     global _engine
     if _engine is None:
-        _engine = create_async_engine(DATABASE_URL, echo=False)
+        _engine = create_async_engine(settings.database_url, echo=False)
     return _engine
 
 
@@ -195,3 +191,13 @@ async def get_membership_role(
         )
     )
     return result.first()
+
+
+async def delete_project(session: AsyncSession, project_id: int) -> None:
+    """Elimina un proyecto y sus relaciones (CASCADE en BD hace el resto)."""
+    from sqlmodel import select
+
+    project = await session.get(Project, project_id)
+    if project:
+        await session.delete(project)
+        await session.commit()

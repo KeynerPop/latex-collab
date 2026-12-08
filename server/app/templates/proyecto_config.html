@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Configuración - {{ proyecto.name }} - LaTeX Collab{% endblock %}
+
+{% block content %}
+<div style="max-width: 700px; margin: 0 auto;">
+  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+    <h1>Configuración de {{ proyecto.name }}</h1>
+    <a href="/proyecto/{{ proyecto.id }}" class="btn">← Volver al editor</a>
+  </div>
+
+  <div class="card">
+    <h3>Información del proyecto</h3>
+    <div class="project-meta">
+      <span class="role-badge role-{{ rol.value }}">{{ rol.value }}</span>
+      <span>ID: {{ proyecto.id }}</span>
+      {% if proyecto.github_repo %}
+        <span>📦 {{ proyecto.github_repo }}</span>
+      {% endif %}
+      <span>Creado: {{ proyecto.created_at.strftime('%Y-%m-%d') if proyecto.created_at else '—' }}</span>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top: 1rem;">
+    <h3>Acciones</h3>
+    <div style="display: flex; gap: .5rem; flex-wrap: wrap;">
+      <a href="/proyecto/{{ proyecto.id }}/invitaciones" class="btn">Gestionar invitaciones</a>
+      {% if rol.value == 'owner' %}
+        <form action="/api/proyectos/{{ proyecto.id }}" method="post" style="display:inline" onsubmit="return confirm('¿Eliminar proyecto definitivamente?')">
+          <input type="hidden" name="_method" value="delete">
+          <button type="submit" class="btn btn-danger">Eliminar proyecto</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card" style="margin-top: 1rem;">
+    <h3>Respaldo en GitHub</h3>
+    <p style="opacity: .7;">Próximamente (Fase 8): conectar repositorio, commits automáticos, importar desde GitHub.</p>
+  </div>
+</div>
+{% endblock %}

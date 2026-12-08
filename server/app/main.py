@@ -1,22 +1,42 @@
-"""Punto de entrada del servidor (fase 4: modelo de datos, invitaciones, permisos)."""
+"""Punto de entrada del servidor (fase 5: login GitHub, sesiones, mis proyectos)."""
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from jinja2 import Environment, FileSystemLoader
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.methodoverride import MethodOverrideMiddleware
 
+from app.config import settings
 from app.database import crear_tablas
 from app.models import Role
 from app.sync.channel import CanalProyecto
 from app.sync.permissions import obtener_rol
 from app.sync.rooms import ServidorProyectos
 
-WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
-# Cookie de sesión firmada (clave en variable de entorno en producción)
-SECRET_KEY = "dev-secret-change-in-production"  # TODO: leer de entorno
+# Jinja2 con caché deshabilitado (evita bug "unhashable type: dict" con request.session)
+_jinja_env = Environment(
+    loader=FileSystemLoader(TEMPLATES_DIR),
+    auto_reload=True,
+    cache_size=0,  # deshabilita caché; en prod quitar o usar caché personalizada
+    enable_async=True,
+)
+
+
+async def render_template(name: str, context: dict, request: Request) -> HTMLResponse:
+    """Renderiza una plantilla Jinja2 y devuelve HTMLResponse."""
+    # Añadir helpers globales
+    context.setdefault("request", request)
+    context.setdefault("get_flashed_messages", lambda with_categories=False: get_flashed_messages(request, with_categories))
+    template = _jinja_env.get_template(name)
+    content = await template.render_async(context)
+    return HTMLResponse(content)
+
+SESSION_USER_KEY = "user_id"
 
 
 @asynccontextmanager
@@ -30,30 +50,12 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="LaTeX Collab Server", lifespan=lifespan)
 
 # Middleware de sesiones firmadas en cookie
-app.add_middleware(SessionMiddleware, secret_key=SECRET_KEY, https_only=False)
+app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, https_only=False)
+# Permite method override via _method en formularios POST
+app.add_middleware(MethodOverrideMiddleware)
 
 
-# ───────────────────────── Endpoints de salud y estáticos ─────────────────────────
-
-@app.get("/health")
-def health() -> dict:
-    return {"status": "ok"}
-
-
-@app.get("/")
-def index() -> FileResponse:
-    return FileResponse(WEB_DIR / "index.html")
-
-
-@app.get("/editor.js")
-def editor_js() -> FileResponse:
-    return FileResponse(WEB_DIR / "editor.js", media_type="text/javascript")
-
-
-# ───────────────────────── Helpers de sesión ─────────────────────────
-
-SESSION_USER_KEY = "user_id"
-
+# ───────────────────────── Helpers de sesión y plantillas ─────────────────────────
 
 def get_current_user_id(request: Request) -> int | None:
     """Obtiene el ID del usuario de la sesión, o None si no hay sesión."""
@@ -68,11 +70,218 @@ def require_user(request: Request) -> int:
     return user_id
 
 
+async def get_user(request: Request) -> dict | None:
+    """Obtiene el usuario actual con todos sus datos."""
+    user_id = get_current_user_id(request)
+    if user_id is None:
+        return None
+    from sqlmodel import select
+
+    from app.database import obtener_sesion
+    from app.models import User
+
+    async with obtener_sesion() as session:
+        result = await session.exec(select(User).where(User.id == user_id))
+        user = result.first()
+    if user:
+        return {
+            "id": user.id,
+            "github_id": user.github_id,
+            "login": user.login,
+            "display_name": user.display_name,
+            "avatar_url": user.avatar_url,
+        }
+    return None
+
+
+def flash(request: Request, message: str, category: str = "info") -> None:
+    """Añade un mensaje flash a la sesión."""
+    if "_flashes" not in request.session:
+        request.session["_flashes"] = []
+    request.session["_flashes"].append((category, message))
+
+
+def get_flashed_messages(request: Request, with_categories: bool = False):
+    """Obtiene y limpia los mensajes flash de la sesión."""
+    flashes = request.session.pop("_flashes", [])
+    if with_categories:
+        return flashes
+    return [msg for _, msg in flashes]
+
+
+# ───────────────────────── Autenticación GitHub ─────────────────────────
+
+@app.get("/auth/login")
+async def login_github(request: Request):
+    """Inicia el flujo OAuth con GitHub."""
+    from app.auth import oauth
+
+    redirect_uri = settings.github_callback_url
+    return await oauth.github.authorize_redirect(request, redirect_uri)
+
+
+@app.get("/auth/github/callback")
+async def auth_github_callback(request: Request):
+    """Callback de GitHub OAuth."""
+    from app.auth import oauth, obtener_usuario_github
+    from app.database import get_or_create_user, obtener_sesion
+
+    try:
+        token = await oauth.github.authorize_access_token(request)
+    except Exception as e:
+        flash(request, f"Error en la autenticación: {e}", "error")
+        return RedirectResponse(url="/", status_code=302)
+
+    if not token:
+        flash(request, "No se pudo obtener el token de acceso", "error")
+        return RedirectResponse(url="/", status_code=302)
+
+    try:
+        user_data = await obtener_usuario_github(token)
+    except Exception as e:
+        flash(request, f"Error al obtener datos de GitHub: {e}", "error")
+        return RedirectResponse(url="/", status_code=302)
+
+    async with obtener_sesion() as session:
+        user = await get_or_create_user(
+            session,
+            github_id=user_data["id"],
+            login=user_data["login"],
+            display_name=user_data.get("name") or user_data.get("display_name"),
+            avatar_url=user_data.get("avatar_url"),
+        )
+
+    request.session[SESSION_USER_KEY] = user.id
+    flash(request, f"Bienvenido, {user.display_name or user.login}!", "success")
+    return RedirectResponse(url="/proyectos", status_code=302)
+
+
+@app.post("/auth/logout")
+async def logout(request: Request):
+    """Cierra la sesión del usuario."""
+    request.session.clear()
+    return RedirectResponse(url="/", status_code=302)
+
+
+# ───────────────────────── Páginas principales ─────────────────────────
+
+@app.get("/", response_class=HTMLResponse)
+async def index(request: Request):
+    """Página de inicio: redirige a proyectos si hay sesión, sino muestra landing."""
+    user = await get_user(request)
+    if user:
+        return RedirectResponse(url="/proyectos", status_code=302)
+    return await render_template("base.html", {"user": None}, request)
+
+
+@app.get("/proyectos", response_class=HTMLResponse)
+async def listar_proyectos_page(request: Request):
+    """Lista los proyectos del usuario (página HTML)."""
+    user_id = require_user(request)
+    user = await get_user(request)
+
+    from app.database import get_user_projects, obtener_sesion
+
+    async with obtener_sesion() as session:
+        proyectos = await get_user_projects(session, user_id)
+
+    proyectos_data = [
+        {
+            "id": p.id,
+            "name": p.name,
+            "role": role.value,
+            "github_repo": p.github_repo,
+            "created_at": p.created_at,
+        }
+        for p, role in proyectos
+    ]
+
+    return await render_template("proyectos.html", {"user": user, "proyectos": proyectos_data}, request)
+
+
+@app.get("/proyectos/nuevo", response_class=HTMLResponse)
+async def nuevo_proyecto_page(request: Request):
+    """Formulario para crear un nuevo proyecto."""
+    user = await get_user(request)
+    return await render_template("proyecto_nuevo.html", {"user": user}, request)
+
+
+@app.post("/proyectos/nuevo")
+async def crear_proyecto_page(request: Request):
+    """Crea un nuevo proyecto desde el formulario."""
+    user_id = require_user(request)
+    form = await request.form()
+    name = form.get("name", "").strip()
+
+    if not name:
+        flash(request, "El nombre es requerido", "error")
+        return RedirectResponse(url="/proyectos/nuevo", status_code=303)
+
+    from app.database import create_project, obtener_sesion
+
+    async with obtener_sesion() as session:
+        project = await create_project(session, user_id, name)
+
+    flash(request, f"Proyecto '{project.name}' creado", "success")
+    return RedirectResponse(url=f"/proyecto/{project.id}", status_code=303)
+
+
+@app.get("/proyecto/{project_id}", response_class=HTMLResponse)
+async def editor_proyecto(request: Request, project_id: int):
+    """Editor del proyecto."""
+    user_id = require_user(request)
+    user = await get_user(request)
+
+    from app.database import get_project_with_membership, obtener_sesion
+
+    async with obtener_sesion() as session:
+        result = await get_project_with_membership(session, project_id, user_id)
+
+    if result is None:
+        raise HTTPException(status_code=403, detail="no autorizado")
+
+    project, role = result
+
+    # Color determinista por usuario para cursores
+    import hashlib
+    color_hash = hashlib.md5(str(user_id).encode()).hexdigest()[:6]
+    user_color = f"#{color_hash}"
+
+    return await render_template(
+        "editor.html",
+        {"user": user, "proyecto": project, "rol": role, "user_color": user_color},
+        request,
+    )
+
+
+@app.get("/proyecto/{project_id}/config", response_class=HTMLResponse)
+async def config_proyecto(request: Request, project_id: int):
+    """Página de configuración del proyecto."""
+    user_id = require_user(request)
+    user = await get_user(request)
+
+    from app.database import get_project_with_membership, obtener_sesion
+
+    async with obtener_sesion() as session:
+        result = await get_project_with_membership(session, project_id, user_id)
+
+    if result is None:
+        raise HTTPException(status_code=403, detail="no autorizado")
+
+    project, role = result
+
+    return await render_template(
+        "proyecto_config.html",
+        {"user": user, "proyecto": project, "rol": role},
+        request,
+    )
+
+
 # ───────────────────────── API: Proyectos ─────────────────────────
 
 @app.get("/api/proyectos")
-async def listar_proyectos(request: Request) -> list[dict]:
-    """Lista los proyectos del usuario actual."""
+async def api_listar_proyectos(request: Request) -> list[dict]:
+    """Lista los proyectos del usuario actual (JSON)."""
     user_id = require_user(request)
 
     from app.database import get_user_projects, obtener_sesion
@@ -93,8 +302,8 @@ async def listar_proyectos(request: Request) -> list[dict]:
 
 
 @app.post("/api/proyectos")
-async def crear_proyecto(request: Request, datos: dict) -> dict:
-    """Crea un nuevo proyecto."""
+async def api_crear_proyecto(request: Request, datos: dict) -> dict:
+    """Crea un nuevo proyecto (JSON)."""
     user_id = require_user(request)
 
     name = datos.get("name", "").strip()
@@ -105,7 +314,6 @@ async def crear_proyecto(request: Request, datos: dict) -> dict:
 
     async with obtener_sesion() as session:
         project = await create_project(session, user_id, name)
-        # Extraer datos ANTES de cerrar la sesión (evita MissingGreenlet/DetachedInstanceError)
         project_data = {
             "id": project.id,
             "name": project.name,
@@ -118,7 +326,7 @@ async def crear_proyecto(request: Request, datos: dict) -> dict:
 
 
 @app.get("/api/proyectos/{project_id}")
-async def obtener_proyecto(project_id: int, request: Request) -> dict:
+async def api_obtener_proyecto(project_id: int, request: Request) -> dict:
     """Obtiene un proyecto si el usuario tiene acceso."""
     user_id = require_user(request)
 
@@ -140,17 +348,34 @@ async def obtener_proyecto(project_id: int, request: Request) -> dict:
     }
 
 
+@app.delete("/api/proyectos/{project_id}")
+async def api_eliminar_proyecto(project_id: int, request: Request) -> dict:
+    """Elimina un proyecto (solo owner)."""
+    user_id = require_user(request)
+
+    from app.database import delete_project, get_membership_role, obtener_sesion
+    from app.models import Role
+
+    async with obtener_sesion() as session:
+        role = await get_membership_role(session, project_id, user_id)
+        if role != Role.owner:
+            raise HTTPException(status_code=403, detail="solo el owner puede eliminar")
+
+        await delete_project(session, project_id)
+
+    return {"ok": True}
+
+
 # ───────────────────────── API: Invitaciones ─────────────────────────
 
 @app.post("/api/proyectos/{project_id}/invitaciones")
-async def crear_invitacion(project_id: int, request: Request, datos: dict) -> dict:
+async def api_crear_invitacion(project_id: int, request: Request, datos: dict) -> dict:
     """Crea una invitación para un proyecto."""
     user_id = require_user(request)
 
     from app.database import create_invite, get_membership_role, obtener_sesion
 
     async with obtener_sesion() as session:
-        # Verificar que el usuario es owner o editor
         role = await get_membership_role(session, project_id, user_id)
         if role not in (Role.owner, Role.editor):
             raise HTTPException(status_code=403, detail="no autorizado")
@@ -176,7 +401,7 @@ async def crear_invitacion(project_id: int, request: Request, datos: dict) -> di
 
 
 @app.get("/api/invitaciones/{token}")
-async def ver_invitacion(token: str) -> dict:
+async def api_ver_invitacion(token: str) -> dict:
     """Muestra información de una invitación (pública, sin autenticación)."""
     from sqlmodel import select
 
@@ -190,7 +415,6 @@ async def ver_invitacion(token: str) -> dict:
         raise HTTPException(status_code=404, detail="invitación no encontrada")
 
     async with obtener_sesion() as session:
-        # Obtener info del proyecto sin requerir usuario
         result = await session.exec(select(Project).where(Project.id == invite.project_id))
         project = result.first()
 
@@ -208,7 +432,7 @@ async def ver_invitacion(token: str) -> dict:
 
 
 @app.post("/api/invitaciones/{token}/aceptar")
-async def aceptar_invitacion(token: str, request: Request) -> dict:
+async def api_aceptar_invitacion(token: str, request: Request) -> dict:
     """Acepta una invitación y une al usuario al proyecto."""
     user_id = require_user(request)
 
@@ -227,7 +451,6 @@ async def aceptar_invitacion(token: str, request: Request) -> dict:
         if invite.max_uses and invite.uses >= invite.max_uses:
             raise HTTPException(status_code=410, detail="invitación agotada")
 
-        # Extraer datos antes de cerrar la sesión
         invite_project_id = invite.project_id
         invite_role = invite.role
 
@@ -237,6 +460,54 @@ async def aceptar_invitacion(token: str, request: Request) -> dict:
         raise HTTPException(status_code=409, detail="ya eres miembro de este proyecto")
 
     return {"project_id": invite_project_id, "role": invite_role.value}
+
+
+# ───────────────────────── Página de invitación (pública) ─────────────────────────
+
+@app.get("/invitar/{token}", response_class=HTMLResponse)
+async def pagina_invitacion(request: Request, token: str):
+    """Página para ver y aceptar una invitación."""
+    from sqlmodel import select
+
+    from app.database import get_invite, obtener_sesion
+    from app.models import Project
+
+    async with obtener_sesion() as session:
+        invite = await get_invite(session, token)
+
+    if invite is None:
+        raise HTTPException(status_code=404, detail="invitación no encontrada")
+
+    if invite.expires_at:
+        from datetime import UTC, datetime
+        if invite.expires_at < datetime.now(UTC):
+            user = await get_user(request)
+            return await render_template("base.html", {"user": user, "error": "Esta invitación ha expirado"}, request)
+
+    if invite.max_uses and invite.uses >= invite.max_uses:
+        user = await get_user(request)
+        return await render_template("base.html", {"user": user, "error": "Esta invitación ya no tiene usos disponibles"}, request)
+
+    async with obtener_sesion() as session:
+        result = await session.exec(select(Project).where(Project.id == invite.project_id))
+        project = result.first()
+
+    if project is None:
+        raise HTTPException(status_code=404, detail="proyecto no encontrado")
+
+    user = await get_user(request)
+
+    if user:
+        # Usuario logueado: mostrar botón para aceptar
+        return await render_template(
+            "invitacion.html",
+            {"user": user, "project": project, "invite": invite},
+            request,
+        )
+    else:
+        # Usuario no logueado: pedir login primero
+        request.session["pending_invite"] = token
+        return RedirectResponse(url="/auth/login", status_code=302)
 
 
 # ───────────────────────── WebSocket de sincronización ─────────────────────────
@@ -254,3 +525,16 @@ async def ws_proyecto(
     await websocket.accept()
     canal = CanalProyecto(websocket, f"proyecto/{project_id}", rol)
     await websocket.app.state.servidor_sync.serve(canal)
+
+
+# ───────────────────────── Salud y estáticos ─────────────────────────
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.get("/editor.js")
+def editor_js() -> FileResponse:
+    web_dir = TEMPLATES_DIR.parent.parent.parent / "web"
+    return FileResponse(web_dir / "editor.js", media_type="text/javascript")

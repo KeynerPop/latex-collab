@@ -1,5 +1,6 @@
 // Fase 1: CodeMirror 6 + Yjs + y-codemirror.next, sincronizado con el servidor (D2, D4).
 // Fase 3: botón «Compilar» (agente local, D1/D10) y visor PDF.js.
+// Fase 5: usa configuración inyectada desde la plantilla (user, color, rol, proyecto).
 import { defaultKeymap, indentLess, insertTab } from "@codemirror/commands";
 import { indentUnit, StreamLanguage, syntaxTree } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
@@ -18,21 +19,23 @@ import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
 import { WebsocketProvider } from "y-websocket";
 import * as Y from "yjs";
 
-const ARCHIVO = "main.tex"; // D4: el documento es un mapa nombre de archivo -> texto
-const proyecto = new URLSearchParams(location.search).get("p") ?? "1";
+// Configuración inyectada desde la plantilla (fase 5)
+const CONFIG = window.LATEXCOLLAB_CONFIG ?? {};
+const ARCHIVO = "main.tex";
+const proyecto = CONFIG.proyectoId ?? new URLSearchParams(location.search).get("p") ?? "1";
 const estado = document.getElementById("estado");
 const botonCompilar = document.getElementById("compilar");
+const esLector = CONFIG.esLector ?? false;
 
 const esquema = location.protocol === "https:" ? "wss" : "ws";
 const ydoc = new Y.Doc();
 // y-websocket conecta a `${url}/${sala}` -> /ws/proyecto/<id>
 const provider = new WebsocketProvider(`${esquema}://${location.host}/ws/proyecto`, proyecto, ydoc);
 
-// Presencia: nombre y color visibles para los demás (fase 5 usará el usuario de GitHub).
-const colores = ["#d33682", "#268bd2", "#859900", "#cb4b16", "#6c71c4", "#2aa198"];
-const color = colores[Math.floor(Math.random() * colores.length)];
+// Presencia: nombre y color del usuario de GitHub (fase 5).
+const color = CONFIG.userColor ?? "#3b82f6";
 provider.awareness.setLocalStateField("user", {
-  name: `Invitado-${Math.floor(1000 + Math.random() * 9000)}`,
+  name: CONFIG.userName ?? `Usuario-${Math.floor(1000 + Math.random() * 9000)}`,
   color,
   colorLight: `${color}33`,
 });
@@ -133,34 +136,41 @@ function crearEditor() {
     estado.textContent = `No se encontró ${ARCHIVO} en el proyecto`;
     return;
   }
+  // Si es lector, deshabilitar edición en el cliente también (la seguridad real es en el servidor).
+  const extensions = [
+    lineNumbers(),
+    highlightActiveLineGutter(),
+    highlightActiveLine(),
+    drawSelection(),
+    compartimentoTema.of(tema(modoOscuro.matches)),
+    // Tab inserta un carácter de tabulación; se muestra con ancho de 4 columnas.
+    indentUnit.of("\t"),
+    EditorState.tabSize.of(4),
+    // Deshacer de Yjs (sin history()). Ctrl-M (⌥⇧M en Mac) de defaultKeymap activa/desactiva
+    // el modo "Tab sale del editor", para no atrapar a quien navega con teclado.
+    keymap.of([
+      { key: "Mod-Enter", run: () => (compilar(), true) },
+      ...yUndoManagerKeymap,
+      // Tab: inserta un tab en el cursor (con texto seleccionado, sangra esas líneas).
+      // Shift-Tab: quita un nivel de sangría.
+      { key: "Tab", run: insertTab, shift: indentLess },
+      ...defaultKeymap,
+    ]),
+    StreamLanguage.define(stex),
+    resaltadoLatex,
+    EditorView.lineWrapping,
+    yCollab(texto, provider.awareness),
+  ];
+
+  if (esLector) {
+    extensions.push(EditorView.editable.of(false));
+  }
+
   editor = new EditorView({
     parent: document.getElementById("editor"),
     state: EditorState.create({
       doc: texto.toString(),
-      extensions: [
-        lineNumbers(),
-        highlightActiveLineGutter(),
-        highlightActiveLine(),
-        drawSelection(),
-        compartimentoTema.of(tema(modoOscuro.matches)),
-        // Tab inserta un carácter de tabulación; se muestra con ancho de 4 columnas.
-        indentUnit.of("\t"),
-        EditorState.tabSize.of(4),
-        // Deshacer de Yjs (sin history()). Ctrl-M (⌥⇧M en Mac) de defaultKeymap activa/desactiva
-        // el modo "Tab sale del editor", para no atrapar a quien navega con teclado.
-        keymap.of([
-          { key: "Mod-Enter", run: () => (compilar(), true) },
-          ...yUndoManagerKeymap,
-          // Tab: inserta un tab en el cursor (con texto seleccionado, sangra esas líneas).
-          // Shift-Tab: quita un nivel de sangría.
-          { key: "Tab", run: insertTab, shift: indentLess },
-          ...defaultKeymap,
-        ]),
-        StreamLanguage.define(stex),
-        resaltadoLatex,
-        EditorView.lineWrapping,
-        yCollab(texto, provider.awareness),
-      ],
+      extensions,
     }),
   });
 }
@@ -174,7 +184,9 @@ modoOscuro.addEventListener("change", (e) => {
 provider.on("sync", (sincronizado) => {
   if (sincronizado) {
     crearEditor();
-    botonCompilar.disabled = false;
+    if (!esLector) {
+      botonCompilar.disabled = false;
+    }
   }
 });
 
@@ -292,7 +304,7 @@ const ERRORES_HTTP = {
 };
 
 async function compilar() {
-  if (botonCompilar.disabled) return;
+  if (botonCompilar.disabled || esLector) return;
   const token = campoToken.value.trim();
   if (!token) {
     avisar("Pega primero el token del agente (lo imprime al arrancar).", "error");
