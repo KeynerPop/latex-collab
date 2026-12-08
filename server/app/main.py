@@ -2,12 +2,13 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import parse_qs
 
 from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader
 from starlette.middleware.sessions import SessionMiddleware
-from starlette.middleware.methodoverride import MethodOverrideMiddleware
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import settings
 from app.database import crear_tablas
@@ -15,6 +16,42 @@ from app.models import Role
 from app.sync.channel import CanalProyecto
 from app.sync.permissions import obtener_rol
 from app.sync.rooms import ServidorProyectos
+
+
+class MethodOverrideMiddleware:
+    """Middleware para permitir method override via _method en formularios POST."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "POST":
+            # Leer body para buscar _method
+            body = b""
+            more_body = True
+            while more_body:
+                message = await receive()
+                body += message.get("body", b"")
+                more_body = message.get("more_body", False)
+
+            # Parsear form data para _method
+            if body:
+                try:
+                    form_data = parse_qs(body.decode("utf-8"))
+                    if "_method" in form_data:
+                        override_method = form_data["_method"][0].upper()
+                        if override_method in {"PUT", "DELETE", "PATCH"}:
+                            scope["method"] = override_method
+                except Exception:
+                    pass
+
+            # Re-enviar el body
+            async def receive_wrapper() -> dict:
+                return {"type": "http.request", "body": body, "more_body": False}
+
+            receive = receive_wrapper
+
+        await self.app(scope, receive, send)
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -31,7 +68,10 @@ async def render_template(name: str, context: dict, request: Request) -> HTMLRes
     """Renderiza una plantilla Jinja2 y devuelve HTMLResponse."""
     # Añadir helpers globales
     context.setdefault("request", request)
-    context.setdefault("get_flashed_messages", lambda with_categories=False: get_flashed_messages(request, with_categories))
+    context.setdefault(
+        "get_flashed_messages",
+        lambda with_categories=False: get_flashed_messages(request, with_categories),
+    )
     template = _jinja_env.get_template(name)
     content = await template.render_async(context)
     return HTMLResponse(content)
@@ -196,7 +236,9 @@ async def listar_proyectos_page(request: Request):
         for p, role in proyectos
     ]
 
-    return await render_template("proyectos.html", {"user": user, "proyectos": proyectos_data}, request)
+    return await render_template(
+        "proyectos.html", {"user": user, "proyectos": proyectos_data}, request
+    )
 
 
 @app.get("/proyectos/nuevo", response_class=HTMLResponse)
@@ -482,11 +524,17 @@ async def pagina_invitacion(request: Request, token: str):
         from datetime import UTC, datetime
         if invite.expires_at < datetime.now(UTC):
             user = await get_user(request)
-            return await render_template("base.html", {"user": user, "error": "Esta invitación ha expirado"}, request)
+            return await render_template(
+                "base.html", {"user": user, "error": "Esta invitación ha expirado"}, request
+            )
 
     if invite.max_uses and invite.uses >= invite.max_uses:
         user = await get_user(request)
-        return await render_template("base.html", {"user": user, "error": "Esta invitación ya no tiene usos disponibles"}, request)
+        return await render_template(
+            "base.html",
+            {"user": user, "error": "Esta invitación ya no tiene usos disponibles"},
+            request,
+        )
 
     async with obtener_sesion() as session:
         result = await session.exec(select(Project).where(Project.id == invite.project_id))

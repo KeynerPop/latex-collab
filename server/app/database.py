@@ -195,8 +195,6 @@ async def get_membership_role(
 
 async def delete_project(session: AsyncSession, project_id: int) -> None:
     """Elimina un proyecto y sus relaciones (CASCADE en BD hace el resto)."""
-    from sqlmodel import select
-
     project = await session.get(Project, project_id)
     if project:
         await session.delete(project)
