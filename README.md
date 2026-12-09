@@ -110,8 +110,10 @@ curl http://127.0.0.1:8765/health   # agente (debe decir "latexmk_disponible": t
 
 ## Uso
 
-1. Abre `http://127.0.0.1:8000/` en el navegador. Usa exactamente esa dirección (o
-   `http://localhost:8000/`): el agente solo acepta esos orígenes.
+1. Abre `http://localhost:8000/` en el navegador.
+   > **Importante para OAuth GitHub:** usa `http://localhost:8000/` (no `127.0.0.1:8000`).
+   > El callback URL registrado en GitHub App settings es `http://localhost:8000/auth/github/callback`.
+   > El agente acepta ambos orígenes (`localhost` y `127.0.0.1`).
 2. **Modo desarrollo** (`LATEXCOLLAB_DEV=1`, por defecto):
    - Entra directamente como editor sin autenticar.
    - Pega el token del agente en el campo «Token del agente». Se recuerda solo en esa pestaña.

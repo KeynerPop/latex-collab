@@ -2,7 +2,7 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlmodel import Field, SQLModel
+from sqlmodel import Field, SQLModel, UniqueConstraint
 
 
 def _now() -> datetime:
@@ -37,6 +37,9 @@ class Membership(SQLModel, table=True):
     user_id: int = Field(foreign_key="user.id", index=True)
     project_id: int = Field(foreign_key="project.id", index=True)
     role: Role
+
+    # Evita membresías duplicadas (mismo usuario en mismo proyecto)
+    __table_args__ = (UniqueConstraint("user_id", "project_id", name="uq_membership_user_project"),)
 
 
 class Invite(SQLModel, table=True):

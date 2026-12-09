@@ -160,7 +160,14 @@ async def login_github(request: Request):
     """Inicia el flujo OAuth con GitHub."""
     from app.auth import oauth
 
-    redirect_uri = settings.github_callback_url
+    # Forzar localhost para que la cookie de sesión y el callback coincidan.
+    # GitHub solo permite un callback URL en OAuth Apps.
+    host = request.headers.get("host", "")
+    if host.startswith("127.0.0.1:"):
+        # Redirigir a localhost antes de iniciar OAuth
+        return RedirectResponse(url=request.url.replace(host="localhost:8000"))
+
+    redirect_uri = str(request.url_for("auth_github_callback"))
     return await oauth.github.authorize_redirect(request, redirect_uri)
 
 

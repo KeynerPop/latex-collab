@@ -86,6 +86,7 @@ async def get_user_projects(session: AsyncSession, user_id: int):
         select(Project, Membership.role)
         .join(Membership, Project.id == Membership.project_id)
         .where(Membership.user_id == user_id)
+        .distinct(Project.id)
     )
     return result.all()
 
