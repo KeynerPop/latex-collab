@@ -395,8 +395,8 @@ async def api_obtener_proyecto(project_id: int, request: Request) -> dict:
 
 
 @app.delete("/api/proyectos/{project_id}")
-async def api_eliminar_proyecto(project_id: int, request: Request) -> dict:
-    """Elimina un proyecto (solo owner)."""
+async def api_eliminar_proyecto(project_id: int, request: Request):
+    """Elimina un proyecto (solo owner) y redirige a la lista de proyectos."""
     user_id = require_user(request)
 
     from app.database import delete_project, get_membership_role, obtener_sesion
@@ -409,7 +409,8 @@ async def api_eliminar_proyecto(project_id: int, request: Request) -> dict:
 
         await delete_project(session, project_id)
 
-    return {"ok": True}
+    flash(request, "Proyecto eliminado", "success")
+    return RedirectResponse(url="/proyectos", status_code=303)
 
 
 @app.get("/api/proyectos/{project_id}/history")
