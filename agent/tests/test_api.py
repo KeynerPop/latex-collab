@@ -20,7 +20,7 @@ def cliente():
 
 @pytest.fixture
 def falso_compilar(monkeypatch):
-    def falso(archivos, principal, motor, timeout):
+    def falso(archivos, principal, motor, timeout, project_id=None):
         return Resultado(True, 0, b"%PDF-falso", "log", "salida", 5)
 
     monkeypatch.setattr("agent.main.compilar", falso)
@@ -66,12 +66,17 @@ def test_preflight_permitido_y_ajeno(cliente):
 def test_compile_ok(cliente, falso_compilar):
     r = cliente.post("/compile", json=BODY, headers={**AUTH, "Origin": ORIGEN})
     assert r.status_code == 200
-    j = r.json()
-    assert j["ok"] and j["pdf_base64"] and j["shell_escape"] is False
+    # Fix 3: ahora devuelve PDF en streaming, no JSON
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.headers["X-Compilation-Ok"] == "true"
+    assert r.content.startswith(b"%PDF")
 
 
 def test_compile_sin_origen_con_token_ok(cliente, falso_compilar):
-    assert cliente.post("/compile", json=BODY, headers=AUTH).status_code == 200
+    r = cliente.post("/compile", json=BODY, headers=AUTH)
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.headers["X-Compilation-Ok"] == "true"
 
 
 def test_nombre_malo_422(cliente):

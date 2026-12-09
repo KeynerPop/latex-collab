@@ -222,3 +222,71 @@ async def test_aceptar_invitacion(db_limpia, authenticated_user):
     response = await client.get("/api/proyectos/1")
     assert response.status_code == 200
     assert response.json()["role"] == "editor"
+
+
+@pytest.mark.asyncio
+async def test_historial_proyecto(db_limpia, authenticated_user):
+    client, user_id = authenticated_user
+    await _crear_proyecto_en_bd(1, user_id, "Mi Proyecto")
+
+    # Crear algunos eventos directamente en BD
+    from app.database import create_evento, obtener_sesion
+    from app.models import EventoTipo
+
+    async with obtener_sesion() as session:
+        await create_evento(session, 1, user_id, EventoTipo.edicion, "main.tex", {"line": 10})
+        await create_evento(session, 1, user_id, EventoTipo.compilacion, "main.tex", {"success": True})
+        await create_evento(session, 1, user_id, EventoTipo.invitacion, None, {"target_user": "otro_user"})
+
+    response = await client.get("/api/proyectos/1/history")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 3
+    # Más reciente primero
+    assert data[0]["tipo"] == "invitacion"
+    assert data[1]["tipo"] == "compilacion"
+    assert data[2]["tipo"] == "edicion"
+    assert data[0]["archivo"] is None
+    assert data[1]["archivo"] == "main.tex"
+    assert data[2]["archivo"] == "main.tex"
+
+
+@pytest.mark.asyncio
+async def test_historial_proyecto_paginacion(db_limpia, authenticated_user):
+    client, user_id = authenticated_user
+    await _crear_proyecto_en_bd(1, user_id, "Mi Proyecto")
+
+    from app.database import create_evento, obtener_sesion
+    from app.models import EventoTipo
+
+    async with obtener_sesion() as session:
+        for i in range(5):
+            await create_evento(session, 1, user_id, EventoTipo.edicion, f"file{i}.tex", {"idx": i})
+
+    response = await client.get("/api/proyectos/1/history?limit=2&offset=0")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 2
+    assert data[0]["archivo"] == "file4.tex"
+    assert data[1]["archivo"] == "file3.tex"
+
+    response = await client.get("/api/proyectos/1/history?limit=2&offset=2")
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 2
+    assert data[0]["archivo"] == "file2.tex"
+    assert data[1]["archivo"] == "file1.tex"
+
+
+@pytest.mark.asyncio
+async def test_historial_proyecto_sin_acceso_falla(db_limpia, authenticated_user):
+    client, _ = authenticated_user
+    await _crear_usuario_en_bd(2, 67890)
+    await _crear_proyecto_en_bd(1, 1, "Proyecto de User 1")
+
+    # Cambiar a user 2
+    cookie = crear_cookie_sesion(2)
+    client.cookies.set("session", cookie)
+
+    response = await client.get("/api/proyectos/1/history")
+    assert response.status_code == 403

@@ -1,4 +1,6 @@
 """Punto de entrada del servidor (fase 5: login GitHub, sesiones, mis proyectos)."""
+import asyncio
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -408,6 +410,142 @@ async def api_eliminar_proyecto(project_id: int, request: Request) -> dict:
         await delete_project(session, project_id)
 
     return {"ok": True}
+
+
+@app.get("/api/proyectos/{project_id}/history")
+async def api_historial_proyecto(
+    project_id: int,
+    request: Request,
+    limit: int = 50,
+    offset: int = 0,
+) -> list[dict]:
+    """Obtiene el historial de eventos del proyecto (paginado)."""
+    user_id = require_user(request)
+
+    from app.database import get_eventos, get_membership_role, obtener_sesion
+    from app.models import EventoTipo
+
+    async with obtener_sesion() as session:
+        role = await get_membership_role(session, project_id, user_id)
+        if role is None:
+            raise HTTPException(status_code=403, detail="no autorizado")
+
+        eventos = await get_eventos(session, project_id, limit=limit, offset=offset)
+
+    return [
+        {
+            "id": e.id,
+            "tipo": e.tipo.value,
+            "archivo": e.archivo,
+            "datos": e.datos_json,
+            "timestamp": e.timestamp.isoformat() if e.timestamp else None,
+            "user_id": e.user_id,
+        }
+        for e in eventos
+    ]
+
+
+@app.post("/api/proyectos/{project_id}/history")
+async def api_registrar_evento(
+    project_id: int,
+    request: Request,
+    datos: dict,
+) -> dict:
+    """Registra un evento en el historial del proyecto (editado desde el cliente)."""
+    user_id = require_user(request)
+
+    from app.database import create_evento, get_membership_role, obtener_sesion
+    from app.models import EventoTipo
+
+    async with obtener_sesion() as session:
+        role = await get_membership_role(session, project_id, user_id)
+        if role is None:
+            raise HTTPException(status_code=403, detail="no autorizado")
+
+        tipo_str = datos.get("tipo", "edicion")
+        try:
+            tipo = EventoTipo(tipo_str)
+        except ValueError:
+            tipo = EventoTipo.edicion
+
+        archivo = datos.get("archivo")
+        evento_datos = datos.get("datos")
+
+        evento = await create_evento(
+            session,
+            project_id=project_id,
+            user_id=user_id,
+            tipo=tipo,
+            archivo=archivo,
+            datos=evento_datos,
+        )
+
+    evento_data = {
+        "id": evento.id,
+        "tipo": evento.tipo.value,
+        "archivo": evento.archivo,
+        "datos": evento.datos_json,
+        "timestamp": evento.timestamp.isoformat() if evento.timestamp else None,
+        "user_id": evento.user_id,
+    }
+    # Broadcast a SSE subscribers (no await para no bloquear)
+    asyncio.create_task(_broadcast_historial(project_id, evento_data))
+
+    return evento_data
+
+
+# SSE: stream de historial en tiempo real
+_historial_subs: dict[int, list[asyncio.Queue]] = {}
+
+
+async def _broadcast_historial(project_id: int, evento: dict) -> None:
+    """Envía evento a todos los suscriptores SSE del proyecto."""
+    for q in _historial_subs.get(project_id, []):
+        try:
+            q.put_nowait(evento)
+        except asyncio.QueueFull:
+            pass  # descartar si el cliente va lento
+
+
+@app.get("/api/proyectos/{project_id}/history/stream")
+async def api_historial_stream(project_id: int, request: Request):
+    """Server-Sent Events para actualizaciones de historial en tiempo real."""
+    user_id = require_user(request)
+
+    from app.database import get_membership_role, obtener_sesion
+
+    async with obtener_sesion() as session:
+        role = await get_membership_role(session, project_id, user_id)
+        if role is None:
+            raise HTTPException(status_code=403, detail="no autorizado")
+
+    q: asyncio.Queue = asyncio.Queue(maxsize=50)
+    _historial_subs.setdefault(project_id, []).append(q)
+
+    async def event_generator():
+        try:
+            # Heartbeat inicial
+            yield f"data: {json.dumps({'type': 'connected'})}\n\n"
+            while True:
+                evento = await q.get()
+                yield f"data: {json.dumps({'type': 'event', 'event': evento})}\n\n"
+        except asyncio.CancelledError:
+            pass
+        finally:
+            subs = _historial_subs.get(project_id, [])
+            if q in subs:
+                subs.remove(q)
+
+    from starlette.responses import StreamingResponse
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",  # desactiva buffering en nginx
+        },
+    )
 
 
 # ───────────────────────── API: Invitaciones ─────────────────────────

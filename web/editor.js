@@ -22,27 +22,314 @@ import * as Y from "yjs";
 // Configuración inyectada desde la plantilla (fase 5)
 const CONFIG = window.LATEXCOLLAB_CONFIG ?? {};
 const ARCHIVO = "main.tex";
+const PLANTILLA = "\\documentclass{article}\n\\begin{document}\nHola, mundo.\n\\end{document}\n";
 const proyecto = CONFIG.proyectoId ?? new URLSearchParams(location.search).get("p") ?? "1";
 const estado = document.getElementById("estado");
 const botonCompilar = document.getElementById("compilar");
 const esLector = CONFIG.esLector ?? false;
 
+// ───────────────────────── Yjs + WebSocket (deben ir ANTES del sidebar que usa ydoc) ─────────────────────────
 const esquema = location.protocol === "https:" ? "wss" : "ws";
 const ydoc = new Y.Doc();
 // y-websocket conecta a `${url}/${sala}` -> /ws/proyecto/<id>
 const provider = new WebsocketProvider(`${esquema}://${location.host}/ws/proyecto`, proyecto, ydoc);
 
-// Presencia: nombre y color del usuario de GitHub (fase 5).
+// Presencia: nombre, color y userId del usuario de GitHub (fase 5).
 const color = CONFIG.userColor ?? "var(--accent)";
 provider.awareness.setLocalStateField("user", {
   name: CONFIG.userName ?? `Usuario-${Math.floor(1000 + Math.random() * 9000)}`,
   color,
   colorLight: `${color}33`,
+  userId: CONFIG.userId ?? null,
 });
 
 provider.on("status", ({ status }) => {
+  console.log("[WS] status:", status);
   estado.textContent = status === "connected" ? "Conectado" : "Reconectando…";
 });
+
+provider.on("connection-error", (e) => {
+  console.error("[WS] connection error:", e);
+  estado.textContent = "Error de conexión";
+});
+
+// ───────────────────────── Sidebar (panel lateral con pestañas) ─────────────────────────
+const sidebar = document.getElementById("sidebar");
+const sidebarToggle = document.getElementById("sidebar-toggle");
+const sidebarCollapseBtn = document.getElementById("sidebar-collapse-btn");
+const tabs = document.querySelectorAll(".sidebar-tab");
+const panels = document.querySelectorAll(".sidebar-panel");
+const fileTree = document.getElementById("file-tree");
+const historyList = document.getElementById("history-list");
+
+let archivoActual = ARCHIVO;
+let historyCache = [];
+
+// Snapshot previo por archivo para calcular diff
+const contenidoAnterior = new Map();
+
+// Diff simple línea a línea (Myers O(ND) simplificado para caso típico)
+function diffLines(anterior, nuevo) {
+  const a = anterior.split("\n");
+  const b = nuevo.split("\n");
+  const res = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      i++; j++;
+    } else if (j + 1 < b.length && i < a.length && a[i] === b[j + 1]) {
+      // línea añadida
+      res.push({ tipo: "+", linea: i + 1, texto: b[j] });
+      j++;
+    } else if (i + 1 < a.length && j < b.length && a[i + 1] === b[j]) {
+      // línea eliminada
+      res.push({ tipo: "-", linea: i + 1, texto: a[i] });
+      i++;
+    } else if (i < a.length && j < b.length) {
+      // línea modificada
+      res.push({ tipo: "~", linea: i + 1, anterior: a[i], nuevo: b[j] });
+      i++; j++;
+    } else if (i < a.length) {
+      res.push({ tipo: "-", linea: i + 1, texto: a[i] });
+      i++;
+    } else if (j < b.length) {
+      res.push({ tipo: "+", linea: i + 1, texto: b[j] });
+      j++;
+    }
+  }
+  return res;
+}
+
+// Toggle sidebar on mobile (hamburger menu)
+sidebarToggle?.addEventListener("click", () => {
+  sidebar.classList.toggle("open");
+});
+
+// Toggle sidebar collapse/expand (desktop)
+sidebarCollapseBtn?.addEventListener("click", () => {
+  sidebar.classList.toggle("collapsed");
+  const isCollapsed = sidebar.classList.contains("collapsed");
+  sidebarCollapseBtn.setAttribute("aria-label", isCollapsed ? "Expandir barra lateral" : "Colapsar barra lateral");
+  sidebarCollapseBtn.setAttribute("title", isCollapsed ? "Expandir" : "Colapsar");
+});
+
+// Tab switching
+tabs.forEach((tab) => {
+  tab.addEventListener("click", () => {
+    const panelId = tab.dataset.panel;
+    tabs.forEach((t) => {
+      t.classList.toggle("active", t === tab);
+      t.setAttribute("aria-selected", t === tab);
+    });
+    panels.forEach((p) => {
+      const isActive = p.id === panelId;
+      p.classList.toggle("active", isActive);
+      p.hidden = !isActive;
+    });
+    if (panelId === "panel-historial") {
+      cargarHistorial();
+      conectarHistorialStream();
+    }
+  });
+});
+
+// Close sidebar on mobile when clicking outside
+document.addEventListener("click", (e) => {
+  if (window.innerWidth <= 900 && sidebar.classList.contains("open") && !sidebar.contains(e.target) && !sidebarToggle.contains(e.target)) {
+    sidebar.classList.remove("open");
+  }
+});
+
+// Render file tree from Y.Doc
+function renderFileTree() {
+  const filesMap = ydoc.getMap("files");
+  const items = [];
+  filesMap.forEach((valor, nombre) => {
+    if (valor instanceof Y.Text) items.push(nombre);
+  });
+  items.sort((a, b) => a.localeCompare(b));
+  fileTree.innerHTML = items.map((nombre) => `
+    <div class="file-tree-item${nombre === archivoActual ? " active" : ""}" data-file="${nombre}" role="treeitem" tabindex="0">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      ${nombre}
+    </div>
+  `).join("");
+  fileTree.querySelectorAll(".file-tree-item").forEach((el) => {
+    el.addEventListener("click", () => cambiarArchivo(el.dataset.file));
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cambiarArchivo(el.dataset.file); } });
+  });
+}
+
+// Switch active file - destroy and recreate editor to rebind yCollab
+async function cambiarArchivo(nuevo) {
+  if (nuevo === archivoActual) return;
+  archivoActual = nuevo;
+  renderFileTree();
+  if (editor) {
+    editor.destroy();
+    editor = null;
+  }
+  PRINCIPAL = nuevo;
+  crearEditor();
+  avisar(`Archivo activo: ${nuevo}`);
+}
+
+// Fetch and render history
+async function cargarHistorial() {
+  try {
+    const r = await fetch(`/api/proyectos/${proyecto}/history?limit=100`);
+    if (!r.ok) throw new Error("No autorizado");
+    const data = await r.json();
+    historyCache = data;
+    renderHistorial(data);
+  } catch {
+    historyList.innerHTML = '<div class="history-empty">No se pudo cargar el historial</div>';
+  }
+}
+
+// SSE para historial en tiempo real
+function conectarHistorialStream() {
+  if (historialEventSource) return;
+  historialEventSource = new EventSource(`/api/proyectos/${proyecto}/history/stream`);
+  historialEventSource.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.type === "event") {
+        // Nuevo evento recibido: invalidar caché y recargar
+        historyCache = [];
+        cargarHistorial();
+      }
+    } catch {
+      /* ignorar parse errors */
+    }
+  };
+  historialEventSource.onerror = () => {
+    // Reconexión automática por EventSource nativo
+  };
+}
+
+let historialEventSource = null;
+
+function renderHistorial(eventos) {
+  if (!eventos.length) {
+    historyList.innerHTML = '<div class="history-empty">Sin eventos registrados</div>';
+    return;
+  }
+  const iconos = {
+    edicion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>',
+    compilacion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>',
+    invitacion: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 21s-7-10-11-12C2.9 9.1 2 12.5 2 12.5"/><circle cx="8" cy="13" r="5"/></svg>',
+    github_save: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 18h.01"/><circle cx="19" cy="6" r="3"/><circle cx="5" cy="6" r="3"/></svg>',
+  };
+  historyList.innerHTML = eventos.map((e) => `
+    <div class="history-item" role="listitem" tabindex="0" data-event='${JSON.stringify(e).replace(/'/g, "&#39;")}'>
+      <div class="history-item-header">
+        <span class="history-item-type ${e.tipo}">${iconos[e.tipo] || ""}${e.tipo}</span>
+        <span class="history-item-time">${formatearFecha(e.timestamp)}</span>
+      </div>
+      ${e.archivo ? `<div class="history-item-file">${e.archivo}</div>` : ""}
+      ${e.datos ? `<div class="history-item-meta">${e.datos}</div>` : ""}
+    </div>
+  `).join("");
+
+  // Click en item para ver detalle
+  historyList.querySelectorAll(".history-item").forEach((el) => {
+    el.addEventListener("click", () => mostrarDetalleHistorial(JSON.parse(el.dataset.event)));
+    el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); mostrarDetalleHistorial(JSON.parse(el.dataset.event)); } });
+  });
+}
+
+// Modal de detalle de evento
+function mostrarDetalleHistorial(e) {
+  let datosHtml = "";
+  let userName = "—";
+  if (e.datos) {
+    try {
+      const d = typeof e.datos === "string" ? JSON.parse(e.datos) : e.datos;
+      userName = d.userName ?? "—";
+      if (e.tipo === "edicion" && d.lineas) {
+        datosHtml = renderDiff(d.lineas);
+      } else if (e.tipo === "compilacion") {
+        datosHtml = renderCompilacion(d);
+      } else {
+        datosHtml = `<pre>${JSON.stringify(d, null, 2)}</pre>`;
+      }
+    } catch {
+      datosHtml = `<pre>${e.datos}</pre>`;
+    }
+  } else if (e.user_id) {
+    userName = `ID: ${e.user_id}`;
+  }
+  const modal = document.createElement("div");
+  modal.className = "historial-modal";
+  modal.innerHTML = `
+    <div class="historial-modal-overlay" tabindex="-1"></div>
+    <div class="historial-modal-content" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header>
+        <h3 id="modal-title">${e.tipo === "edicion" ? "Edición" : e.tipo === "compilacion" ? "Compilación" : e.tipo}</h3>
+        <button class="historial-modal-close" aria-label="Cerrar">&times;</button>
+      </header>
+      <div class="historial-modal-body">
+        <dl>
+          <dt>Archivo</dt><dd>${e.archivo || "—"}</dd>
+          <dt>Fecha</dt><dd>${formatearFecha(e.timestamp)}</dd>
+          <dt>Usuario</dt><dd>${userName}</dd>
+          ${datosHtml ? `<dt>Detalle</dt><dd>${datosHtml}</dd>` : ""}
+        </dl>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  const close = () => modal.remove();
+  modal.querySelector(".historial-modal-close").onclick = close;
+  modal.querySelector(".historial-modal-overlay").onclick = close;
+  modal.querySelector(".historial-modal-content").onclick = (ev) => ev.stopPropagation();
+  document.addEventListener("keydown", function onEsc(ev) {
+    if (ev.key === "Escape") { close(); document.removeEventListener("keydown", onEsc); }
+  });
+  // Focus trap simple
+  setTimeout(() => modal.querySelector(".historial-modal-close")?.focus(), 0);
+}
+
+function formatearFecha(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+// Render diff lines for edit events
+function renderDiff(lineas) {
+  if (!lineas.length) return "<em>Sin cambios</em>";
+  return `<div class="historial-diff">${lineas.map(l => {
+    const cls = l.tipo === "+" ? "diff-add" : l.tipo === "-" ? "diff-del" : "diff-mod";
+    const prefix = l.tipo === "~" ? "~" : l.tipo;
+    const texto = l.tipo === "~"
+      ? `<span class="diff-old">${escapeHtml(l.anterior)}</span> → <span class="diff-new">${escapeHtml(l.nuevo)}</span>`
+      : escapeHtml(l.texto);
+    return `<div class="diff-line ${cls}"><span class="diff-num">${l.linea}</span><span class="diff-prefix">${prefix}</span>${texto}</div>`;
+  }).join("")}</div>`;
+}
+
+// Render compilation details
+function renderCompilacion(d) {
+  const partes = [];
+  if (d.motor) partes.push(`<strong>Motor:</strong> ${d.motor}`);
+  if (d.exito !== undefined) partes.push(`<strong>Resultado:</strong> <span class="${d.exito ? "ok" : "err"}">${d.exito ? "Éxito" : "Falló"}</span>`);
+  if (d.tiempo_ms) partes.push(`<strong>Tiempo:</strong> ${(d.tiempo_ms / 1000).toFixed(1)} s`);
+  if (d.errores !== undefined) partes.push(`<strong>Errores:</strong> ${d.errores}`);
+  if (d.primerError) partes.push(`<strong>Primer error:</strong> <code>${escapeHtml(d.primerError)}</code>`);
+  return partes.map(p => `<div>${p}</div>`).join("");
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+
+// Watch for file map changes to update tree
+ydoc.getMap("files").observe(() => renderFileTree());
+
+// Initial render
+renderFileTree();
 
 // Tema: hace visible DÓNDE se escribe. El cursor por defecto de CodeMirror es negro y en modo
 // oscuro no se ve. Los colores salen de las variables CSS (paleta en un solo sitio).
@@ -192,13 +479,18 @@ const modoOscuro = window.matchMedia("(prefers-color-scheme: dark)");
 
 let editor = null;
 function crearEditor() {
-  if (editor) return;
   // El servidor siembra main.tex al crear el proyecto (evita que dos clientes lo creen a la vez).
-  const texto = ydoc.getMap("files").get(ARCHIVO);
+  const filesMap = ydoc.getMap("files");
+  let texto = filesMap.get(archivoActual);
   if (!(texto instanceof Y.Text)) {
-    estado.textContent = `No se encontró ${ARCHIVO} en el proyecto`;
-    return;
+    // Fallback: crear el archivo si no existe (race condition o proyecto legacy)
+    texto = new Y.Text(PLANTILLA);
+    filesMap.set(archivoActual, texto);
+    estado.textContent = `Archivo ${archivoActual} creado`;
+  } else {
+    estado.textContent = "Conectado";
   }
+  observarEdiciones(texto);
   // Si es lector, deshabilitar edición en el cliente también (la seguridad real es en el servidor).
   const extensions = [
     lineNumbers(),
@@ -244,8 +536,52 @@ modoOscuro.addEventListener("change", (e) => {
   editor?.dispatch({ effects: compartimentoTema.reconfigure(tema(e.matches)) });
 });
 
+// Registrar evento de edición (debounced) con diff
+let editEventTimer = null;
+function registrarEventoEdicion(diff) {
+  if (editEventTimer) clearTimeout(editEventTimer);
+  editEventTimer = setTimeout(async () => {
+    try {
+      await fetch(`/api/proyectos/${proyecto}/history`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tipo: "edicion",
+          archivo: archivoActual,
+          datos: {
+            timestamp: new Date().toISOString(),
+            userId: CONFIG.userId ?? null,
+            userName: CONFIG.userName ?? null,
+            lineas: diff,
+          },
+        }),
+      });
+      historyCache = []; // invalidar caché para que se recargue
+    } catch {
+      /* ignorar errores de red */
+    }
+  }, 2000); // 2s debounce
+}
+
+// Observar cambios en el archivo actual para registrar eventos de edición
+function observarEdiciones(texto) {
+  // Guardar snapshot inicial
+  contenidoAnterior.set(archivoActual, texto.toString());
+  texto.observe(() => {
+    if (esLector) return;
+    const anterior = contenidoAnterior.get(archivoActual) ?? "";
+    const actual = texto.toString();
+    if (actual !== anterior) {
+      const diff = diffLines(anterior, actual);
+      contenidoAnterior.set(archivoActual, actual);
+      if (diff.length) registrarEventoEdicion(diff);
+    }
+  });
+}
+
 // Esperar al primer sync para tener ya el contenido del servidor.
 provider.on("sync", (sincronizado) => {
+  console.log("[WS] sync:", sincronizado);
   if (sincronizado) {
     crearEditor();
     if (!esLector) {
@@ -254,13 +590,16 @@ provider.on("sync", (sincronizado) => {
   }
 });
 
+// Initial render of file tree (will be empty until sync)
+renderFileTree();
+
 
 // ───────────────────────── Fase 3: compilación local y visor PDF ─────────────────────────
 // El agente corre en la máquina de cada usuario (D1). Solo acepta nuestro origen y un token
 // generado al arrancar (D10); el token se pega aquí y vive solo en esta pestaña.
 
 const AGENTE = "http://127.0.0.1:8765";
-const PRINCIPAL = ARCHIVO;
+let PRINCIPAL = ARCHIVO;
 // Versión fija y con más de 14 días de antigüedad (misma política que el importmap).
 const PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@5.7.284/build";
 
@@ -416,6 +755,29 @@ const ERRORES_HTTP = {
   503: "El agente no encuentra latexmk. Instala TeX Live y reinicia el agente.",
 };
 
+async function registrarCompilacion(extra) {
+  try {
+    await fetch(`/api/proyectos/${proyecto}/history`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tipo: "compilacion",
+        archivo: PRINCIPAL,
+        datos: {
+          timestamp: new Date().toISOString(),
+          userId: CONFIG.userId ?? null,
+          userName: CONFIG.userName ?? null,
+          motor: selectMotor.value,
+          ...extra,
+        },
+      }),
+    });
+    historyCache = [];
+  } catch {
+    /* ignorar */
+  }
+}
+
 async function compilar() {
   if (botonCompilar.disabled || esLector) return;
   const token = campoToken.value.trim();
@@ -436,6 +798,7 @@ async function compilar() {
         archivos: archivosDelProyecto(),
         principal: PRINCIPAL,
         motor: selectMotor.value,
+        project_id: String(proyecto), // Fix 2: cache persistente por proyecto
       }),
     });
   } catch {
@@ -461,11 +824,34 @@ async function compilar() {
       avisar(respuesta.status === 422 && detalle ? `Proyecto no válido: ${detalle}` : base, "error");
       return;
     }
-    const r = await respuesta.json();
-    // Fase 6: actualizar problemas en el editor (variable simple + ViewPlugin)
-    if (editor && Array.isArray(r.problemas)) {
-      setProblemas(r.problemas);
+    // Fix 3: PDF viene como stream (application/pdf), metadata en headers
+    const contentType = respuesta.headers.get("content-type") || "";
+    if (contentType.includes("application/pdf")) {
+      const pdfBytes = await respuesta.arrayBuffer();
+      const tiempoMs = parseInt(respuesta.headers.get("X-Compilation-Time-Ms") || "0", 10);
+      const ok = respuesta.headers.get("X-Compilation-Ok") === "true";
+      const problemasCount = parseInt(respuesta.headers.get("X-Compilation-Problemas") || "0", 10);
+      const timeout = respuesta.headers.get("X-Compilation-Timeout") === "true";
+
+      if (timeout) {
+        avisar("La compilación superó el tiempo límite y se canceló.", "error");
+        detalleLog.open = true;
+      } else if (!ok) {
+        avisar("La compilación falló. Revisa el registro.", "error");
+        detalleLog.open = true;
+      } else {
+        avisar(`Compilado en ${(tiempoMs / 1000).toFixed(1)} s`, "ok");
+      }
+      // Para problemas, necesitamos hacer request aparte o el agente los envía en headers
+      // Por ahora, si hay problemas, el agente podría haberlos enviado en un header especial
+      // o podemos parsear el log si viene en header (no es el caso aquí)
+      await mostrarPdf(new Uint8Array(pdfBytes));
+      // Registrar evento de compilación
+      await registrarCompilacion({ exito: ok, tiempo_ms: tiempoMs, errores: problemasCount });
+      return;
     }
+    // Fallback: JSON (error sin PDF)
+    const r = await respuesta.json();
     textoLog.textContent = `${r.salida ?? ""}\n\n----- ${PRINCIPAL.replace(/\.tex$/, "")}.log -----\n${r.log ?? ""}`;
     if (r.tiempo_agotado) {
       avisar("La compilación superó el tiempo límite y se canceló.", "error");
@@ -473,8 +859,13 @@ async function compilar() {
     } else if (!r.ok) {
       avisar("La compilación falló. Revisa el registro.", "error");
       detalleLog.open = true;
+      // Registrar evento de compilación fallida
+      const primerError = r.problemas?.[0]?.mensaje ?? null;
+      await registrarCompilacion({ exito: false, errores: r.problemas?.length ?? 0, primerError });
     } else {
       avisar(`Compilado en ${(r.tiempo_ms / 1000).toFixed(1)} s`, "ok");
+      // Registrar evento de compilación exitosa
+      await registrarCompilacion({ exito: true, tiempo_ms: r.tiempo_ms, errores: 0 });
     }
     textoLog.scrollTop = textoLog.scrollHeight; // los errores suelen estar al final
     if (r.pdf_base64) {

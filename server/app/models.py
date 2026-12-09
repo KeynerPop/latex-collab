@@ -55,3 +55,20 @@ class GithubLink(SQLModel, table=True):
     installation_id: int | None = None
     token_cifrado: str | None = None  # cifrado con Fernet
     expira_en: datetime | None = None
+
+
+class EventoTipo(StrEnum):
+    edicion = "edicion"
+    compilacion = "compilacion"
+    invitacion = "invitacion"
+    github_save = "github_save"
+
+
+class Evento(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    user_id: int = Field(foreign_key="user.id", index=True)
+    tipo: EventoTipo
+    archivo: str | None = None
+    datos_json: str | None = None  # JSON string
+    timestamp: datetime = Field(default_factory=_now, index=True)

@@ -8,6 +8,7 @@ Seguridad:
 - Hay límite de tiempo (se mata todo el árbol de procesos) y solo se compila uno a la vez.
 """
 import base64
+import hashlib
 import os
 import shutil
 import signal
@@ -21,6 +22,8 @@ from pathlib import Path, PurePosixPath
 from agent.logparser import Problema, parsear_log
 
 MOTORES = {"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}
+# Motor TeX directo para la pasada draftmode (Fix 1: evita bug de latexmk con MiKTeX)
+TEX_ENGINES = {"pdflatex": "pdflatex", "xelatex": "xelatex", "lualatex": "lualatex"}
 
 EXTENSIONES_PERMITIDAS = {
     ".tex", ".bib", ".sty", ".cls", ".bst", ".cfg", ".def", ".clo", ".ldf", ".fd",
@@ -37,6 +40,18 @@ MAX_ARCHIVOS = 200
 MAX_BYTES_TOTAL = 5 * 1024 * 1024
 MAX_LOG = 1024 * 1024
 MAX_SALIDA = 20_000
+
+# Cache persistente para directorios de compilación (Fix 2)
+_CACHE_BASE = Path(os.environ.get("LATEXCOLLAB_CACHE_DIR", tempfile.gettempdir())) / "latex-collab-cache"
+_CACHE_LOCK = threading.Lock()
+
+
+def _cache_dir(project_id: str, motor: str) -> Path:
+    """Directorio de cache persistente por proyecto+motor."""
+    _CACHE_BASE.mkdir(parents=True, exist_ok=True)
+    # Hash corto del project_id para nombre de directorio seguro
+    key = hashlib.sha256(f"{project_id}:{motor}".encode()).hexdigest()[:16]
+    return _CACHE_BASE / key
 
 
 class ArchivoInvalido(ValueError):
@@ -116,12 +131,32 @@ def escribir_archivos(directorio: Path, archivos: dict[str, str]) -> None:
         destino.write_text(contenido, encoding="utf-8", newline="")
 
 
-def construir_comando(latexmk: str, motor: str, principal: str) -> list[str]:
+def construir_comando(latexmk: str, motor: str, principal: str, draft: bool = False) -> list[str]:
+    """Construye el comando de compilación.
+
+    Si draft=True, usa el motor TeX directamente (pdflatex/xelatex/lualatex) con -draftmode.
+    Si draft=False, usa latexmk con el motor apropiado.
+    """
     if motor not in MOTORES:
         raise ArchivoInvalido(f"motor desconocido: {motor!r}")
+    if draft:
+        # Pasada draft: motor TeX directo con -draftmode (evita bug MiKTeX latexmk)
+        tex = shutil.which(TEX_ENGINES[motor])
+        if tex is None:
+            raise LatexmkNoDisponible(f"{TEX_ENGINES[motor]} no está en el PATH")
+        return [
+            tex,
+            "-interaction=nonstopmode",
+            "-file-line-error",
+            "-synctex=1",
+            "-no-shell-escape",
+            "-draftmode",
+            principal,
+        ]
+    # Pasada final: latexmk normal
     return [
         latexmk,
-        "-norc",  # no leer latexmkrc (código arbitrario)
+        "-norc",
         MOTORES[motor],
         "-interaction=nonstopmode",
         "-file-line-error",
@@ -191,7 +226,11 @@ _candado = threading.Lock()
 
 
 def compilar(
-    archivos: dict[str, str], principal: str, motor: str = "pdflatex", timeout: float = 60
+    archivos: dict[str, str],
+    principal: str,
+    motor: str = "pdflatex",
+    timeout: float = 60,
+    project_id: str | None = None,
 ) -> Resultado:
     ruta_principal = validar_nombre(principal)
     if ruta_principal.suffix.lower() != ".tex":
@@ -205,28 +244,89 @@ def compilar(
     if not _candado.acquire(blocking=False):
         raise AgenteOcupado("ya hay una compilación en curso")
     try:
-        with tempfile.TemporaryDirectory(prefix="latex-collab-") as tmp:
-            directorio = Path(tmp)
-            escribir_archivos(directorio, archivos)
-            comando = construir_comando(latexmk, motor, str(ruta_principal))
-            inicio = time.monotonic()
-            codigo, salida, agotado = _ejecutar(comando, directorio, timeout)
-            ms = int((time.monotonic() - inicio) * 1000)
-            base = directorio / ruta_principal.with_suffix("")
-            pdf = base.with_suffix(".pdf")
-            log = base.with_suffix(".log")
-            log_bytes = log.read_bytes()[:MAX_LOG] if log.exists() else b""
-            log_texto = log_bytes.decode("utf-8", errors="replace")
-            problemas = parsear_log(log_texto)
-            return Resultado(
-                ok=codigo == 0 and pdf.exists(),
-                returncode=codigo,
-                pdf=pdf.read_bytes() if pdf.exists() else None,
-                log=log_texto,
-                salida=salida[-MAX_SALIDA:],
-                tiempo_ms=ms,
-                tiempo_agotado=agotado,
-                problemas=problemas,
-            )
+        # Fix 2: directorio persistente por proyecto+motor (reusa .aux, .toc, etc.)
+        if project_id:
+            directorio = _cache_dir(project_id, motor)
+            directorio.mkdir(parents=True, exist_ok=True)
+            # Limpiar archivos .pdf/.synctex.gz previos para evitar basura
+            for ext in (".pdf", ".synctex.gz"):
+                for f in directorio.glob(f"*{ext}"):
+                    try:
+                        f.unlink()
+                    except OSError:
+                        pass
+        else:
+            # Fallback a directorio temporal si no hay project_id
+            with tempfile.TemporaryDirectory(prefix="latex-collab-") as tmp:
+                directorio = Path(tmp)
+                return _compilar_en_directorio(latexmk, motor, str(ruta_principal), archivos, timeout, directorio)
+        return _compilar_en_directorio(latexmk, motor, str(ruta_principal), archivos, timeout, directorio)
     finally:
         _candado.release()
+
+
+def _compilar_en_directorio(
+    latexmk: str,
+    motor: str,
+    principal: str,
+    archivos: dict[str, str],
+    timeout: float,
+    directorio: Path,
+) -> Resultado:
+    """Ejecuta compilación en directorio dado (persistente o temporal)."""
+    inicio = time.monotonic()
+    escribir_archivos(directorio, archivos)
+
+    # Fix 1: dos pasadas - draftmode (sin PDF) + final (con PDF)
+    cmd_draft = construir_comando(latexmk, motor, principal, draft=True)
+    cmd_final = construir_comando(latexmk, motor, principal, draft=False)
+
+    # Pasada 1: draftmode (rápida, genera .aux/.toc)
+    # No fallar si returncode != 0 (xelatex devuelve 1 con -draftmode aunque genere .aux)
+    # Solo fallar en timeout; comprobar que se generó .aux como señal de progreso.
+    codigo, salida, agotado = _ejecutar(cmd_draft, directorio, timeout / 2)
+    if agotado:
+        ms = int((time.monotonic() - inicio) * 1000)
+        base = directorio / Path(principal).with_suffix("")
+        log = base.with_suffix(".log")
+        log_bytes = log.read_bytes()[:MAX_LOG] if log.exists() else b""
+        log_texto = log_bytes.decode("utf-8", errors="replace")
+        problemas = parsear_log(log_texto)
+        return Resultado(
+            ok=False, returncode=codigo, pdf=None, log=log_texto, salida=salida[-MAX_SALIDA:],
+            tiempo_ms=ms, tiempo_agotado=True, problemas=problemas,
+        )
+    # Verificar que la pasada draft generó algo útil (.aux)
+    base = directorio / Path(principal).with_suffix("")
+    if not base.with_suffix(".aux").exists():
+        # Draft falló sin generar auxiliares: tratar como error real
+        ms = int((time.monotonic() - inicio) * 1000)
+        log = base.with_suffix(".log")
+        log_bytes = log.read_bytes()[:MAX_LOG] if log.exists() else b""
+        log_texto = log_bytes.decode("utf-8", errors="replace")
+        problemas = parsear_log(log_texto)
+        return Resultado(
+            ok=False, returncode=codigo, pdf=None, log=log_texto, salida=salida[-MAX_SALIDA:],
+            tiempo_ms=ms, tiempo_agotado=False, problemas=problemas,
+        )
+
+    # Pasada 2: final (genera PDF)
+    codigo, salida, agotado = _ejecutar(cmd_final, directorio, timeout / 2)
+    ms = int((time.monotonic() - inicio) * 1000)
+
+    pdf = base.with_suffix(".pdf")
+    log = base.with_suffix(".log")
+    log_bytes = log.read_bytes()[:MAX_LOG] if log.exists() else b""
+    log_texto = log_bytes.decode("utf-8", errors="replace")
+    problemas = parsear_log(log_texto)
+
+    return Resultado(
+        ok=codigo == 0 and pdf.exists(),
+        returncode=codigo,
+        pdf=pdf.read_bytes() if pdf.exists() else None,
+        log=log_texto,
+        salida=salida[-MAX_SALIDA:],
+        tiempo_ms=ms,
+        tiempo_agotado=agotado,
+        problemas=problemas,
+    )

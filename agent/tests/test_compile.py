@@ -82,7 +82,8 @@ def test_timeout_mata_el_proceso(monkeypatch):
         "time.sleep(60)"
     )
     monkeypatch.setattr(comp.shutil, "which", lambda _: "latexmk")
-    monkeypatch.setattr(comp, "construir_comando", lambda *a: [sys.executable, "-c", codigo])
+    # Se llama 2 veces (draft + final), ambas deben timeout
+    monkeypatch.setattr(comp, "construir_comando", lambda *a, **kw: [sys.executable, "-c", codigo])
     inicio = time.monotonic()
     r = comp.compilar({"main.tex": MINIMO}, "main.tex", timeout=1)
     assert time.monotonic() - inicio < 15

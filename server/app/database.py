@@ -6,7 +6,7 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models import Invite, Membership, Project, Role, User
+from app.models import Evento, EventoTipo, GithubLink, Invite, Membership, Project, Role, User
 
 _engine: AsyncEngine | None = None
 
@@ -199,3 +199,46 @@ async def delete_project(session: AsyncSession, project_id: int) -> None:
     if project:
         await session.delete(project)
         await session.commit()
+
+
+async def create_evento(
+    session: AsyncSession,
+    project_id: int,
+    user_id: int,
+    tipo: EventoTipo,
+    archivo: str | None = None,
+    datos: dict | None = None,
+) -> Evento:
+    """Registra un evento en el historial del proyecto."""
+    import json
+
+    evento = Evento(
+        project_id=project_id,
+        user_id=user_id,
+        tipo=tipo,
+        archivo=archivo,
+        datos_json=json.dumps(datos) if datos else None,
+    )
+    session.add(evento)
+    await session.commit()
+    await session.refresh(evento)
+    return evento
+
+
+async def get_eventos(
+    session: AsyncSession,
+    project_id: int,
+    limit: int = 50,
+    offset: int = 0,
+):
+    """Obtiene eventos del proyecto, paginados (más recientes primero)."""
+    from sqlmodel import select
+
+    result = await session.exec(
+        select(Evento)
+        .where(Evento.project_id == project_id)
+        .order_by(Evento.timestamp.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    return result.all()

@@ -43,6 +43,9 @@
       --c-variable: #d4a5f7;
       --c-numero: #7ee787;
       --c-llave: #8a8a94;
+      /* Sidebar */
+      --sidebar-width: 260px;
+      --sidebar-collapsed: 48px;
       /* Spacing */
       --space-1: 4px;
       --space-2: 8px;
@@ -178,6 +181,68 @@
       .header-group { gap: var(--space-2); }
       #motor { padding: var(--space-1) var(--space-2); }
     }
+    /* Sidebar */
+    #sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      max-width: var(--sidebar-width);
+      background: var(--bg-raised);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    #sidebar.collapsed { width: var(--sidebar-collapsed); min-width: var(--sidebar-collapsed); max-width: var(--sidebar-collapsed); }
+    .sidebar-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--bg-surface); flex-shrink: 0; }
+    .sidebar-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--text-muted); background: transparent; border: none; cursor: pointer; white-space: nowrap; transition: color 120ms ease, background 120ms ease; }
+    .sidebar-tab:hover { color: var(--text); background: var(--bg-raised); }
+    .sidebar-tab.active { color: var(--accent); background: var(--bg); }
+    .sidebar-tab svg { width: 18px; height: 18px; flex-shrink: 0; }
+    #sidebar.collapsed .sidebar-tab span { display: none; }
+    .sidebar-content { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3); }
+    .sidebar-panel { display: none; }
+    .sidebar-panel.active { display: block; }
+    /* File tree */
+    .file-tree { font-size: var(--text-sm); }
+    .file-tree-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); cursor: pointer; transition: background 120ms ease; }
+    .file-tree-item:hover { background: var(--bg-surface); }
+    .file-tree-item.active { background: var(--accent-pale); color: var(--accent); }
+    .file-tree-item svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-muted); }
+    .file-tree-item.active svg { color: var(--accent); }
+    .file-tree-folder { font-weight: 500; }
+    .file-tree-folder > .file-tree-children { margin-left: var(--space-3); border-left: 1px solid var(--border); padding-left: var(--space-2); }
+    .file-tree-folder.collapsed > .file-tree-children { display: none; }
+    .file-tree-toggle { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--text-subtle); cursor: pointer; padding: 0; }
+    .file-tree-toggle:hover { color: var(--text); background: var(--bg-surface); border-radius: 4px; }
+    .file-tree-toggle svg { width: 14px; height: 14px; transition: transform 120ms ease; }
+    .file-tree-folder.collapsed .file-tree-toggle svg { transform: rotate(-90deg); }
+    /* History panel */
+    .history-list { display: flex; flex-direction: column; gap: var(--space-2); }
+    .history-item { padding: var(--space-2) var(--space-3); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-control); font-size: var(--text-xs); line-height: 1.4; }
+    .history-item-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); }
+    .history-item-type { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 500; text-transform: capitalize; }
+    .history-item-type svg { width: 14px; height: 14px; }
+    .history-item-type.edicion { color: var(--accent); }
+    .history-item-type.compilacion { color: var(--success); }
+    .history-item-type.invitacion { color: var(--text-muted); }
+    .history-item-type.github_save { color: var(--text-muted); }
+    .history-item-time { font-family: var(--font-mono); color: var(--text-subtle); white-space: nowrap; }
+    .history-item-file { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
+    .history-item-meta { color: var(--text-subtle); font-family: var(--font-mono); font-size: var(--text-xs); word-break: break-all; }
+    .history-empty { text-align: center; color: var(--text-subtle); padding: var(--space-6) var(--space-3); font-size: var(--text-sm); }
+    /* Toggle button in header */
+    #sidebar-toggle { display: none; padding: var(--space-1) var(--space-2); }
+    #sidebar-toggle svg { width: 20px; height: 20px; }
+    @media (max-width: 900px) {
+      #sidebar-toggle { display: flex; }
+      #sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 100; transform: translateX(-100%); transition: transform 200ms ease; box-shadow: 0 0 0 1px var(--border), 0 8px 32px #00000080; }
+      #sidebar.open { transform: translateX(0); }
+      #sidebar.collapsed { transform: translateX(-100%); }
+      main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      #editor { border-right: 0; border-bottom: 1px solid var(--border); }
+      #token { width: 140px; }
+    }
   </style>
   <!-- Prototipo: módulos desde CDN con versiones fijas (todas con más de 14 días de antigüedad).
        Todo comparte UNA sola copia de yjs y de @codemirror/state|view (por eso "external").
@@ -210,6 +275,9 @@
 </head>
 <body>
   <header role="banner">
+    <button id="sidebar-toggle" type="button" class="btn btn-ghost" aria-label="Alternar barra lateral" title="Barra lateral">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
     <h1>LaTeX Collab</h1>
     <div class="header-group" style="flex: 1; justify-content: flex-end; gap: var(--space-3);">
       <label class="header-label" for="token">Token agente</label>
@@ -229,6 +297,26 @@
     </div>
   </header>
   <p id="mensaje" hidden></p>
+  <aside id="sidebar" role="complementary" aria-label="Panel lateral">
+    <div class="sidebar-tabs" role="tablist" aria-label="Paneles">
+      <button class="sidebar-tab active" role="tab" aria-selected="true" aria-controls="panel-archivos" id="tab-archivos" data-panel="panel-archivos">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M2 13h20"/></svg>
+        <span>Archivos</span>
+      </button>
+      <button class="sidebar-tab" role="tab" aria-selected="false" aria-controls="panel-historial" id="tab-historial" data-panel="panel-historial">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+        <span>Historial</span>
+      </button>
+    </div>
+    <div class="sidebar-content">
+      <div class="sidebar-panel active" id="panel-archivos" role="tabpanel" aria-labelledby="tab-archivos">
+        <div class="file-tree" id="file-tree" role="tree" aria-label="Archivos del proyecto"></div>
+      </div>
+      <div class="sidebar-panel" id="panel-historial" role="tabpanel" aria-labelledby="tab-historial" hidden>
+        <div class="history-list" id="history-list" role="list" aria-label="Historial de eventos"></div>
+      </div>
+    </div>
+  </aside>
   <main role="main">
     <div id="editor" aria-label="Editor LaTeX"></div>
     <section id="panel-pdf" aria-label="Vista previa PDF">

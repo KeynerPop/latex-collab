@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -48,6 +48,7 @@ class SolicitudCompilacion(BaseModel):
     archivos: dict[str, str]
     principal: str = "main.tex"
     motor: Literal["pdflatex", "xelatex", "lualatex"] = "pdflatex"
+    project_id: str | None = None  # Fix 2: para cache persistente
 
 
 def _latexmk_version() -> str | None:
@@ -106,10 +107,10 @@ def crear_app(config: Config | None = None) -> FastAPI:
         return {"status": "ok", "latexmk": version, "latexmk_disponible": version is not None}
 
     @app.post("/compile", dependencies=[Depends(exigir_token)])
-    def compile_(solicitud: SolicitudCompilacion) -> dict:
+    def compile_(solicitud: SolicitudCompilacion):
         try:
             resultado = compilar(
-                solicitud.archivos, solicitud.principal, solicitud.motor, config.timeout
+                solicitud.archivos, solicitud.principal, solicitud.motor, config.timeout, solicitud.project_id
             )
         except ArchivoInvalido as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
@@ -117,6 +118,24 @@ def crear_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(status_code=429, detail=str(e)) from e
         except LatexmkNoDisponible as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
+
+        # Fix 3: stream PDF directamente, metadata en headers
+        if resultado.pdf:
+            headers = {
+                "X-Compilation-Time-Ms": str(resultado.tiempo_ms),
+                "X-Compilation-Ok": str(resultado.ok).lower(),
+                "X-Compilation-Returncode": str(resultado.returncode or ""),
+                "X-Compilation-Problemas": str(len(resultado.problemas or [])),
+            }
+            if resultado.tiempo_agotado:
+                headers["X-Compilation-Timeout"] = "true"
+            return StreamingResponse(
+                iter([resultado.pdf]),
+                media_type="application/pdf",
+                headers=headers,
+            )
+
+        # Sin PDF (error): JSON con detalles
         return resultado.a_dict()
 
     return app

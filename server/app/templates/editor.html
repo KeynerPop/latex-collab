@@ -43,6 +43,9 @@
       --c-variable: #d4a5f7;
       --c-numero: #7ee787;
       --c-llave: #8a8a94;
+      /* Sidebar */
+      --sidebar-width: 260px;
+      --sidebar-collapsed: 48px;
       /* Spacing */
       --space-1: 4px;
       --space-2: 8px;
@@ -126,7 +129,11 @@
     #mensaje[data-tipo="ok"] { color: var(--success); }
     #mensaje[data-tipo="error"] { color: var(--error); }
     #mensaje[hidden] { display: none; }
-    main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
+
+    /* App shell: header + content row (sidebar + main) */
+    .app-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--sidebar-width) 1fr; transition: grid-template-columns 150ms ease; }
+    .app-shell:has(#sidebar.collapsed) { grid-template-columns: var(--sidebar-collapsed) 1fr; }
+    .app-shell > main { min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
     #editor { min-height: 0; min-width: 0; border-right: 1px solid var(--border); background: var(--bg); }
     #editor .cm-editor { height: 100%; }
     #editor .cm-scroller { font-family: var(--font-mono); font-size: 13px; line-height: 1.6; }
@@ -168,7 +175,113 @@
     }
     /* Collaborator cursor labels */
     .remote-cursor-label { font-family: var(--font-ui); font-size: 10px; font-weight: 500; padding: 1px 4px; border-radius: 3px; white-space: nowrap; pointer-events: none; }
+    /* Sidebar — green accent to differentiate from editor (purple) */
+    #sidebar {
+      width: var(--sidebar-width);
+      min-width: var(--sidebar-width);
+      max-width: var(--sidebar-width);
+      background: var(--bg-raised);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    #sidebar.collapsed { width: var(--sidebar-collapsed); min-width: var(--sidebar-collapsed); max-width: var(--sidebar-collapsed); }
+
+    /* Sidebar header with collapse toggle */
+    .sidebar-header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--bg-surface); flex-shrink: 0; }
+    .sidebar-title { font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--success); }
+    #sidebar.collapsed .sidebar-title { display: none; }
+    .sidebar-collapse-btn { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--text-muted); cursor: pointer; border-radius: var(--radius-control); padding: 0; transition: background 120ms ease, color 120ms ease; }
+    .sidebar-collapse-btn:hover { background: var(--bg); color: var(--success); }
+    .sidebar-collapse-btn svg { width: 16px; height: 16px; transition: transform 150ms ease; }
+    #sidebar.collapsed .sidebar-collapse-btn svg { transform: rotate(180deg); }
+
+    .sidebar-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--bg-surface); flex-shrink: 0; }
+    .sidebar-tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--text-muted); background: transparent; border: none; cursor: pointer; white-space: nowrap; transition: color 120ms ease, background 120ms ease; position: relative; }
+    .sidebar-tab:hover { color: var(--text); background: var(--bg-raised); }
+    .sidebar-tab.active { color: var(--success); background: var(--success-pale); }
+    .sidebar-tab.active::after { content: ""; position: absolute; bottom: -1px; left: 50%; transform: translateX(-50%); width: 24px; height: 2px; background: var(--success); border-radius: 1px; }
+    .sidebar-tab svg { width: 18px; height: 18px; flex-shrink: 0; }
+    #sidebar.collapsed .sidebar-tab span { display: none; }
+    #sidebar.collapsed .sidebar-tab.active::after { display: none; }
+    .sidebar-content { flex: 1; min-height: 0; overflow: auto; padding: var(--space-3); }
+    .sidebar-panel { display: none; }
+    .sidebar-panel.active { display: block; animation: fadeIn 120ms ease; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* File tree — green accent for active */
+    .file-tree { font-size: var(--text-sm); }
+    .file-tree-item { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); cursor: pointer; transition: background 120ms ease; }
+    .file-tree-item:hover { background: var(--bg-surface); }
+    .file-tree-item.active { background: var(--success-pale); color: var(--success); }
+    .file-tree-item svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--text-muted); }
+    .file-tree-item.active svg { color: var(--success); }
+    .file-tree-folder { font-weight: 500; }
+    .file-tree-folder > .file-tree-children { margin-left: var(--space-3); border-left: 1px solid var(--border); padding-left: var(--space-2); }
+    .file-tree-folder.collapsed > .file-tree-children { display: none; }
+    .file-tree-toggle { width: 20px; height: 20px; display: flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--text-subtle); cursor: pointer; padding: 0; }
+    .file-tree-toggle:hover { color: var(--text); background: var(--bg-surface); border-radius: 4px; }
+    .file-tree-toggle svg { width: 14px; height: 14px; transition: transform 120ms ease; }
+    .file-tree-folder.collapsed .file-tree-toggle svg { transform: rotate(-90deg); }
+    /* History panel */
+    .history-list { display: flex; flex-direction: column; gap: var(--space-2); }
+    .history-item { padding: var(--space-2) var(--space-3); background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius-control); font-size: var(--text-xs); line-height: 1.4; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; }
+    .history-item:hover { background: var(--bg-raised); border-color: var(--border-strong); }
+    .history-item:focus { outline: none; box-shadow: 0 0 0 2px var(--focus); }
+    .history-item-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); }
+    .history-item-type { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: 500; text-transform: capitalize; }
+    .history-item-type svg { width: 14px; height: 14px; }
+    .history-item-type.edicion { color: var(--accent); }
+    .history-item-type.compilacion { color: var(--success); }
+    .history-item-type.invitacion { color: var(--text-muted); }
+    .history-item-type.github_save { color: var(--text-muted); }
+    .history-item-time { font-family: var(--font-mono); color: var(--text-subtle); white-space: nowrap; }
+    .history-item-file { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--text-xs); }
+    .history-item-meta { color: var(--text-subtle); font-family: var(--font-mono); font-size: var(--text-xs); word-break: break-all; }
+    .history-empty { text-align: center; color: var(--text-subtle); padding: var(--space-6) var(--space-3); font-size: var(--text-sm); }
+
+    /* Modal de detalle de historial */
+    .historial-modal { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; animation: fadeIn 120ms ease; }
+    .historial-modal-overlay { position: absolute; inset: 0; background: #00000080; }
+    .historial-modal-content { position: relative; width: min(90vw, 520px); max-height: 80vh; background: var(--bg-raised); border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: 0 8px 32px #00000060; overflow: hidden; display: flex; flex-direction: column; }
+    .historial-modal-content header { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); background: var(--bg-surface); }
+    .historial-modal-content h3 { margin: 0; font-size: var(--text-base); font-weight: 500; }
+    .historial-modal-close { width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--text-muted); font-size: 24px; line-height: 1; cursor: pointer; border-radius: var(--radius-control); transition: background 120ms ease, color 120ms ease; }
+    .historial-modal-close:hover { background: var(--bg); color: var(--text); }
+    .historial-modal-body { padding: var(--space-4); overflow: auto; }
+    .historial-modal-body dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); }
+    .historial-modal-body dt { color: var(--text-muted); font-size: var(--text-xs); font-weight: 500; }
+    .historial-modal-body dd { margin: 0; color: var(--text); font-size: var(--text-sm); word-break: break-word; }
+    .historial-modal-body pre { margin: 0; padding: var(--space-2); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control); font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.5; white-space: pre-wrap; max-height: 30vh; overflow: auto; }
+
+    /* Diff rendering in modal */
+    .historial-diff { font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.6; max-height: 50vh; overflow: auto; }
+    .diff-line { display: flex; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); }
+    .diff-line.diff-add { background: var(--success-pale); }
+    .diff-line.diff-del { background: var(--error-pale); }
+    .diff-line.diff-mod { background: var(--accent-pale); }
+    .diff-num { color: var(--text-subtle); min-width: 2.5ch; text-align: right; user-select: none; }
+    .diff-prefix { color: var(--text-muted); min-width: 1.2ch; }
+    .diff-add .diff-prefix { color: var(--success); }
+    .diff-del .diff-prefix { color: var(--error); }
+    .diff-mod .diff-prefix { color: var(--accent); }
+    .diff-old { color: var(--error); text-decoration: line-through; }
+    .diff-new { color: var(--success); }
+    .historial-modal-body dd > div { margin-bottom: var(--space-2); }
+    .historial-modal-body dd .ok { color: var(--success); }
+    .historial-modal-body dd .err { color: var(--error); }
+    .historial-modal-body dd code { background: var(--bg); padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); font-size: var(--text-xs); }
+
+    /* Toggle button in header */
+    #sidebar-toggle { display: none; padding: var(--space-1) var(--space-2); }
+    #sidebar-toggle svg { width: 20px; height: 20px; }
     @media (max-width: 900px) {
+      #sidebar-toggle { display: flex; }
+      #sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 100; transform: translateX(-100%); transition: transform 200ms ease; box-shadow: 0 0 0 1px var(--border), 0 8px 32px #00000080; }
+      #sidebar.open { transform: translateX(0); }
+      #sidebar.collapsed { transform: translateX(-100%); }
       main { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
       #editor { border-right: 0; border-bottom: 1px solid var(--border); }
       #token { width: 140px; }
@@ -202,6 +315,7 @@
     window.LATEXCOLLAB_CONFIG = {
       proyectoId: {{ proyecto.id }},
       proyectoNombre: "{{ proyecto.name }}",
+      userId: {{ user.id }},
       userName: "{{ user.display_name or user.login }}",
       userColor: "{{ user_color }}",
       rol: "{{ rol.value }}",
@@ -212,6 +326,9 @@
 </head>
 <body>
   <header role="banner">
+    <button id="sidebar-toggle" type="button" class="btn btn-ghost" aria-label="Alternar barra lateral" title="Barra lateral">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+    </button>
     <h1><a href="/proyectos">{{ proyecto.name }}</a></h1>
     <div class="header-group" style="flex: 1; justify-content: flex-end; gap: var(--space-3);">
       <a href="/proyectos" class="btn btn-ghost" title="Volver a la lista de proyectos" style="padding: var(--space-2) var(--space-3);">
@@ -239,7 +356,34 @@
     </div>
   </header>
   <p id="mensaje" hidden></p>
-  <main role="main">
+  <div class="app-shell">
+    <aside id="sidebar" role="complementary" aria-label="Panel lateral">
+      <div class="sidebar-header">
+        <span class="sidebar-title">Proyecto</span>
+        <button class="sidebar-collapse-btn" id="sidebar-collapse-btn" type="button" aria-label="Colapsar barra lateral" title="Colapsar/expandir">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+      </div>
+      <div class="sidebar-tabs" role="tablist" aria-label="Paneles">
+        <button class="sidebar-tab active" role="tab" aria-selected="true" aria-controls="panel-archivos" id="tab-archivos" data-panel="panel-archivos">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M2 13h20"/></svg>
+          <span>Archivos</span>
+        </button>
+        <button class="sidebar-tab" role="tab" aria-selected="false" aria-controls="panel-historial" id="tab-historial" data-panel="panel-historial">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>Historial</span>
+        </button>
+      </div>
+      <div class="sidebar-content">
+        <div class="sidebar-panel active" id="panel-archivos" role="tabpanel" aria-labelledby="tab-archivos">
+          <div class="file-tree" id="file-tree" role="tree" aria-label="Archivos del proyecto"></div>
+        </div>
+        <div class="sidebar-panel" id="panel-historial" role="tabpanel" aria-labelledby="tab-historial" hidden>
+          <div class="history-list" id="history-list" role="list" aria-label="Historial de eventos"></div>
+        </div>
+      </div>
+    </aside>
+    <main role="main">
     <div id="editor" aria-label="Editor LaTeX"></div>
     <section id="panel-pdf" aria-label="Vista previa PDF">
       <div class="pdf-toolbar" style="display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--bg-raised); flex-wrap: wrap;">
@@ -266,5 +410,6 @@
       </details>
     </section>
   </main>
+  </div>
 </body>
 </html>
