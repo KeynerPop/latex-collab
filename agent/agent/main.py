@@ -123,11 +123,11 @@ def crear_app(config: Config | None = None) -> FastAPI:
         except LatexmkNoDisponible as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
 
-        # Fix 3: stream PDF directamente, metadata en headers
-        if resultado.pdf:
+        # Fix 3: stream PDF directamente solo si ok=True; si ok=False devolver JSON con errores
+        if resultado.ok and resultado.pdf:
             headers = {
                 "X-Compilation-Time-Ms": str(resultado.tiempo_ms),
-                "X-Compilation-Ok": str(resultado.ok).lower(),
+                "X-Compilation-Ok": "true",
                 "X-Compilation-Returncode": str(resultado.returncode or ""),
                 "X-Compilation-Problemas": str(len(resultado.problemas or [])),
             }
@@ -139,7 +139,7 @@ def crear_app(config: Config | None = None) -> FastAPI:
                 headers=headers,
             )
 
-        # Sin PDF (error): JSON con detalles
+        # Sin PDF o compilación fallida: JSON con detalles
         return resultado.a_dict()
 
     return app

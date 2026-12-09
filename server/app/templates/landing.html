@@ -1,0 +1,873 @@
+{% extends "base.html" %}
+
+{% block title %}LaTeX Collab — LaTeX colaborativo que compila localmente{% endblock %}
+
+{% block extra_head %}
+<style>
+  /* Hero — asymmetric split, text left, visual right */
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 560px) 1fr;
+    gap: var(--space-10);
+    align-items: center;
+    padding: var(--space-12) var(--space-5);
+    max-width: 1200px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  .hero-text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+
+  .hero-headline {
+    font-size: clamp(40px, 5vw, 60px);
+    line-height: 1.15;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin: 0;
+  }
+
+  .hero-subhead {
+    font-size: var(--text-xl);
+    line-height: var(--leading-relaxed);
+    color: var(--text-muted);
+    margin: 0;
+    max-width: 48ch;
+  }
+
+  .hero-ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+  }
+
+  .hero-visual {
+    position: relative;
+    min-height: 360px;
+    border-radius: var(--radius-panel);
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  /* Notebook scene — CSS-generated, replaceable with real image in Session 2 */
+  .notebook-scene {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    perspective: 800px;
+  }
+
+  .notebook {
+    position: relative;
+    width: 100%;
+    max-width: 560px;
+    height: 320px;
+    transform: rotateX(8deg) rotateY(-4deg);
+    transform-origin: center bottom;
+  }
+
+  .notebook-spine {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 12px;
+    background: linear-gradient(90deg, var(--bg-surface), var(--bg-raised), var(--bg-surface));
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    z-index: 2;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .notebook-page {
+    position: absolute;
+    top: var(--space-4);
+    bottom: var(--space-4);
+    width: calc(50% - 6px);
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    box-shadow:
+      0 4px 16px rgba(0,0,0,0.3),
+      inset 0 1px 0 rgba(255,255,255,0.03);
+    overflow: hidden;
+  }
+
+  .notebook-page::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      radial-gradient(ellipse at 20% 30%, var(--accent-pale) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 70%, var(--success-pale) 0%, transparent 40%);
+    opacity: 0.15;
+    pointer-events: none;
+  }
+
+  .page-left { left: var(--space-4); }
+  .page-right { right: var(--space-4); }
+
+  /* Left page — compiled PDF look */
+  .pdf-lines {
+    position: absolute;
+    inset: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .pdf-line {
+    height: 2px;
+    background: linear-gradient(90deg, var(--text-muted), transparent);
+    border-radius: 1px;
+    opacity: 0.4;
+  }
+
+  .pdf-line:nth-child(1) { width: 85%; }
+  .pdf-line:nth-child(2) { width: 70%; }
+  .pdf-line:nth-child(3) { width: 90%; }
+  .pdf-line:nth-child(4) { width: 60%; }
+  .pdf-line:nth-child(5) { width: 75%; }
+  .pdf-line:nth-child(6) { width: 80%; }
+  .pdf-line:nth-child(7) { width: 55%; }
+
+  .pdf-formula {
+    position: absolute;
+    bottom: var(--space-6);
+    left: var(--space-5);
+    right: var(--space-5);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--accent);
+    opacity: 0.7;
+    text-align: center;
+    line-height: 1.6;
+  }
+
+  /* Right page — handwritten equations */
+  .handwritten {
+    position: absolute;
+    inset: var(--space-5);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding-top: var(--space-2);
+  }
+
+  .handwritten-line {
+    font-family: var(--font-ui);
+    font-size: var(--text-base);
+    color: var(--text);
+    opacity: 0.6;
+    transform: rotate(-1deg);
+    line-height: 1.8;
+  }
+
+  .handwritten-line:nth-child(2n) { transform: rotate(0.5deg); }
+  .handwritten-line:nth-child(3n) { transform: rotate(-0.5deg); }
+
+  /* Desk shadow */
+  .desk-shadow {
+    position: absolute;
+    bottom: -20px;
+    left: 10%;
+    right: 10%;
+    height: 40px;
+    background: radial-gradient(ellipse at center, rgba(0,0,0,0.25) 0%, transparent 70%);
+    border-radius: 50%;
+    filter: blur(8px);
+    z-index: -1;
+  }
+
+  /* Light sweep — subtle animation */
+  @media (prefers-reduced-motion: no-preference) {
+    .notebook::after {
+      content: "";
+      position: absolute;
+      inset: -20%;
+      background: linear-gradient(120deg, transparent 40%, rgba(255,255,255,0.03) 50%, transparent 60%);
+      transform: translateX(-100%);
+      animation: light-sweep 6s ease-in-out infinite;
+      pointer-events: none;
+      z-index: 3;
+      border-radius: inherit;
+    }
+  }
+
+  @keyframes light-sweep {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(200%); }
+  }
+
+  /* Mobile adjustments */
+  @media (max-width: 900px) {
+    .notebook {
+      height: 240px;
+      transform: rotateX(6deg) rotateY(-3deg);
+    }
+    .notebook-page { border-radius: 3px; }
+    .pdf-formula { font-size: var(--text-xs); }
+    .handwritten-line { font-size: var(--text-sm); }
+  }
+
+  /* Features section */
+  .features {
+    padding: var(--space-12) var(--space-5);
+    max-width: 1200px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  .features-header {
+    text-align: center;
+    margin-bottom: var(--space-10);
+  }
+
+  .features-title {
+    font-size: var(--text-2xl);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    margin: 0 0 var(--space-2);
+  }
+
+  .features-subtitle {
+    font-size: var(--text-base);
+    color: var(--text-muted);
+    margin: 0;
+    max-width: 50ch;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .features-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-6);
+  }
+
+  .feature-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--bg-raised);
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+  }
+
+  .feature-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+
+  .feature-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-control);
+    background: var(--accent-pale);
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+
+  .feature-icon svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .feature-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    flex: 1;
+  }
+
+  .feature-title {
+    font-size: var(--text-lg);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    margin: 0;
+  }
+
+  .feature-body {
+    font-size: var(--text-base);
+    line-height: var(--leading-relaxed);
+    color: var(--text-muted);
+    margin: 0;
+  }
+
+  .feature-keycap {
+    align-self: flex-start;
+    margin-top: var(--space-1);
+  }
+
+  /* Feature previews — mini editor slices */
+  .feature-preview {
+    margin-top: var(--space-2);
+    padding: var(--space-3);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+    overflow: hidden;
+  }
+
+  /* Preview 1: Split sync view */
+  .preview-sync {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
+  }
+
+  .preview-pane {
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: var(--space-2);
+    min-height: 80px;
+    position: relative;
+  }
+
+  .preview-pane::before {
+    content: attr(data-user);
+    position: absolute;
+    top: -10px;
+    left: var(--space-2);
+    font-size: 9px;
+    font-family: var(--font-ui);
+    font-weight: 500;
+    padding: 0 4px;
+    border-radius: var(--radius-pill);
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+
+  .preview-pane.alice::before { content: "Alice"; color: #9b59d6; border-color: #9b59d6; background: var(--accent-pale); }
+  .preview-pane.bob::before { content: "Bob"; color: #2ecc71; border-color: #2ecc71; background: var(--success-pale); }
+
+  .sync-line { color: var(--text-muted); }
+  .sync-line .tok-comando { color: var(--c-comando); }
+  .sync-line .tok-matematica { color: var(--c-matematica); }
+  .sync-line .tok-argumento { color: var(--c-argumento); }
+
+  .remote-cursor {
+    position: relative;
+    display: inline-block;
+  }
+
+  .remote-cursor::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: currentColor;
+    animation: cursor-blink 1s step-end infinite;
+  }
+
+  .remote-cursor.alice::before { color: #9b59d6; }
+  .remote-cursor.bob::before { color: #2ecc71; }
+
+  .remote-cursor::after {
+    content: attr(data-name);
+    position: absolute;
+    top: -14px;
+    left: -1px;
+    font-size: 8px;
+    font-family: var(--font-ui);
+    font-weight: 500;
+    padding: 0 3px;
+    border-radius: 2px;
+    white-space: nowrap;
+    color: #fff;
+  }
+
+  .remote-cursor.alice::after { background: #9b59d6; }
+  .remote-cursor.bob::after { background: #2ecc71; }
+
+  @keyframes cursor-blink {
+    0%, 50% { opacity: 1; }
+    51%, 100% { opacity: 0; }
+  }
+
+  /* Preview 2: Mini editor with compile */
+  .preview-compile {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .mini-editor {
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: var(--space-3);
+    min-height: 70px;
+  }
+
+  .mini-editor-line { display: flex; gap: var(--space-1); }
+  .mini-editor-line-num {
+    color: var(--text-subtle);
+    user-select: none;
+    text-align: right;
+    min-width: 2ch;
+  }
+  .mini-editor-content { flex: 1; }
+
+  .compile-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    font-size: 10px;
+    font-family: var(--font-ui);
+    font-weight: 500;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    cursor: default;
+  }
+
+  .compile-btn .keycap {
+    height: 16px;
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 9px;
+    background: rgba(255,255,255,0.2);
+    border: none;
+    box-shadow: none;
+  }
+
+  /* Preview 3: PDF thumbnail + GitHub */
+  .preview-github {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .pdf-thumb {
+    aspect-ratio: 210 / 297;
+    background: var(--bg-raised);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.2), 0 0 0 1px var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .pdf-thumb::before {
+    content: "";
+    position: absolute;
+    inset: var(--space-2);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .pdf-thumb-page {
+    height: 100%;
+    background: repeating-linear-gradient(
+      var(--text-muted) 0,
+      var(--text-muted) 1px,
+      transparent 1px,
+      transparent 6px
+    );
+    opacity: 0.3;
+  }
+
+  .pdf-thumb-formula {
+    position: absolute;
+    bottom: var(--space-2);
+    left: var(--space-2);
+    right: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    color: var(--accent);
+    text-align: center;
+    opacity: 0.8;
+  }
+
+  .github-push {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    background: var(--success-pale);
+    border: 1px solid var(--success);
+    border-radius: 4px;
+    font-family: var(--font-ui);
+    font-size: var(--text-xs);
+    color: var(--success-strong);
+  }
+
+  .github-push svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+  /* Mobile preview adjustments */
+  @media (max-width: 900px) {
+    .preview-sync { grid-template-columns: 1fr; }
+    .mini-editor { min-height: 60px; }
+  }
+
+  /* Entrance animations */
+  @media (prefers-reduced-motion: no-preference) {
+    .hero-text > *,
+    .hero-ctas,
+    .hero-visual {
+      opacity: 0;
+      transform: translateY(16px);
+      animation: entrance 300ms ease forwards;
+    }
+    .hero-headline { animation-delay: 0ms; }
+    .hero-subhead { animation-delay: 60ms; }
+    .hero-ctas { animation-delay: 120ms; }
+    .hero-visual { animation-delay: 180ms; }
+
+    .feature-card {
+      opacity: 0;
+      transform: translateY(12px);
+      animation: entrance 300ms ease forwards;
+    }
+    .feature-card:nth-child(1) { animation-delay: 0ms; }
+    .feature-card:nth-child(2) { animation-delay: 80ms; }
+    .feature-card:nth-child(3) { animation-delay: 160ms; }
+  }
+
+  @keyframes entrance {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Mobile */
+  @media (max-width: 900px) {
+    .hero {
+      grid-template-columns: 1fr;
+      gap: var(--space-8);
+      padding: var(--space-10) var(--space-4);
+      text-align: center;
+    }
+    .hero-text { align-items: center; }
+    .hero-subhead { max-width: none; }
+    .hero-ctas { justify-content: center; }
+    .hero-visual { min-height: 280px; order: -1; }
+
+    .features-grid {
+      grid-template-columns: 1fr;
+    }
+    .feature-card { text-align: center; }
+    .feature-icon { margin: 0 auto; }
+    .feature-keycap { margin-left: auto; margin-right: auto; }
+  }
+
+  @media (max-width: 520px) {
+    .hero-headline { font-size: clamp(32px, 8vw, 40px); }
+    .hero-subhead { font-size: var(--text-lg); }
+  }
+
+  /* Scroll-triggered animations */
+  @media (prefers-reduced-motion: no-preference) {
+    .feature-card.scroll-reveal {
+      opacity: 0;
+      transform: translateY(16px);
+      transition: opacity 300ms ease, transform 300ms ease;
+    }
+    .feature-card.scroll-reveal.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  /* Reduced motion: skip all animations */
+  @media (prefers-reduced-motion: reduce) {
+    .hero-text > *,
+    .hero-ctas,
+    .hero-visual,
+    .feature-card {
+      animation: none !important;
+      opacity: 1 !important;
+      transform: none !important;
+    }
+    .feature-card.scroll-reveal {
+      opacity: 1;
+      transform: none;
+    }
+    .notebook::after {
+      animation: none !important;
+    }
+  }
+
+  /* Footer */
+  .site-footer {
+    border-top: 1px solid var(--border);
+    padding: var(--space-8) var(--space-5);
+    margin-top: var(--space-12);
+    background: var(--bg-raised);
+  }
+
+  .footer-content {
+    max-width: 1200px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+  }
+
+  .footer-brand {
+    font-weight: 500;
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  .footer-links {
+    display: flex;
+    gap: var(--space-6);
+  }
+
+  .footer-links a {
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: color 120ms ease;
+  }
+
+  .footer-links a:hover {
+    color: var(--accent);
+  }
+
+  .footer-license {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-subtle);
+  }
+
+  @media (max-width: 520px) {
+    .footer-content { flex-direction: column; text-align: center; }
+    .footer-links { gap: var(--space-4); }
+  }
+
+  /* Focus visible polish */
+  .btn:focus-visible,
+  a:focus-visible,
+  button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
+  }
+
+  .feature-card:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<section class="hero" aria-labelledby="hero-headline">
+  <div class="hero-text">
+    <h1 id="hero-headline" class="hero-headline">LaTeX colaborativo que compila localmente</h1>
+    <p class="hero-subhead">Escriban juntos en tiempo real. Tu máquina ejecuta <code>latexmk</code> — sin cola de compilación en servidor, sin secretos que salgan de tu dispositivo.</p>
+    <div class="hero-ctas">
+      <a href="/auth/login" class="btn btn-primary">
+        <span class="keycap">⌘⏎</span>
+        Empezar a escribir
+      </a>
+      <a href="#features" class="btn btn-secondary">Ver cómo funciona</a>
+    </div>
+  </div>
+  <div class="hero-visual" aria-label="Vista previa del editor colaborativo">
+    <div class="notebook-scene" aria-hidden="true">
+      <div class="notebook">
+        <div class="notebook-spine"></div>
+        <div class="notebook-page page-left">
+          <div class="pdf-lines">
+            <div class="pdf-line"></div>
+            <div class="pdf-line"></div>
+            <div class="pdf-line"></div>
+            <div class="pdf-line"></div>
+            <div class="pdf-line"></div>
+            <div class="pdf-line"></div>
+            <div class="pdf-line"></div>
+          </div>
+          <div class="pdf-formula">
+            $\displaystyle \int_{-\infty}^{\infty} e^{-x^2} dx = \sqrt{\pi}$
+          </div>
+        </div>
+        <div class="notebook-page page-right">
+          <div class="handwritten">
+            <div class="handwritten-line">$\nabla \times \mathbf{E} = -\frac{\partial \mathbf{B}}{\partial t}$</div>
+            <div class="handwritten-line">$\oint_C \mathbf{F} \cdot d\mathbf{r} = \iint_S (\nabla \times \mathbf{F}) \cdot d\mathbf{S}$</div>
+            <div class="handwritten-line">$\sum_{n=0}^{\infty} \frac{x^n}{n!} = e^x$</div>
+            <div class="handwritten-line">$\lim_{h \to 0} \frac{f(x+h)-f(x)}{h}$</div>
+          </div>
+        </div>
+        <div class="desk-shadow"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="features" id="features" aria-labelledby="features-title">
+  <header class="features-header">
+    <h2 id="features-title" class="features-title">Cómo funciona</h2>
+    <p class="features-subtitle">Tres piezas que hacen distinto a LaTeX Collab</p>
+  </header>
+  <div class="features-grid">
+    <article class="feature-card scroll-reveal">
+      <div class="feature-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M17 18a5 5 0 0 0-10 0"/>
+          <path d="M12 2v9"/>
+          <path d="M9 7h6"/>
+          <path d="M7 18a5 5 0 0 0 10 0"/>
+          <path d="M12 15v-6"/>
+          <path d="M9 11h6"/>
+        </svg>
+      </div>
+      <div class="feature-content">
+        <h3 class="feature-title">Sincronización en tiempo real</h3>
+        <p class="feature-body">Cursores, selecciones y ediciones se fusionan al instante vía CRDT (pycrdt + Yjs). Sin conflictos, sin latencia percibida.</p>
+      </div>
+      <div class="feature-preview preview-sync" aria-label="Vista previa: dos usuarios editando simultáneamente">
+        <div class="preview-pane alice" data-user="Alice">
+          <div class="sync-line"><span class="tok-comando">\section</span>{<span class="tok-argumento">Introducción</span>}</div>
+          <div class="sync-line">La <span class="tok-matematica">$E=mc^2$</span> de Einstein</div>
+          <div class="sync-line">cambió la física <span class="remote-cursor alice" data-name="Alice"></span>para siempre.</div>
+        </div>
+        <div class="preview-pane bob" data-user="Bob">
+          <div class="sync-line"><span class="tok-comando">\section</span>{<span class="tok-argumento">Introducción</span>}</div>
+          <div class="sync-line">La <span class="tok-matematica">$E=mc^2$</span> de Einstein</div>
+          <div class="sync-line">cambió la física <span class="remote-cursor bob" data-name="Bob"></span>para siempre.</div>
+        </div>
+      </div>
+    </article>
+
+    <article class="feature-card scroll-reveal">
+      <div class="feature-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <polyline points="16 18 22 12 16 6"/>
+          <polyline points="8 6 2 12 8 18"/>
+        </svg>
+      </div>
+      <div class="feature-content">
+        <h3 class="feature-title">Compilación local</h3>
+        <p class="feature-body">Pulsa <span class="keycap feature-keycap">⌘⏎</span> y tu agente ejecuta <code>latexmk</code> en tu máquina. PDF en segundos, sin colas, sin secretos en la nube.</p>
+      </div>
+      <div class="feature-preview preview-compile" aria-label="Vista previa: editor con botón compilar">
+        <div class="mini-editor">
+          <div class="mini-editor-line">
+            <span class="mini-editor-line-num">1</span>
+            <span class="mini-editor-content"><span class="tok-comando">\documentclass</span>{<span class="tok-argumento">article</span>}</span>
+          </div>
+          <div class="mini-editor-line">
+            <span class="mini-editor-line-num">2</span>
+            <span class="mini-editor-content"><span class="tok-comando">\usepackage</span>{<span class="tok-argumento">amsmath</span>}</span>
+          </div>
+          <div class="mini-editor-line">
+            <span class="mini-editor-line-num">3</span>
+            <span class="mini-editor-content"></span>
+          </div>
+          <div class="mini-editor-line">
+            <span class="mini-editor-line-num">4</span>
+            <span class="mini-editor-content"><span class="tok-comando">\begin</span>{<span class="tok-argumento">document</span>}</span>
+          </div>
+          <div class="mini-editor-line">
+            <span class="mini-editor-line-num">5</span>
+            <span class="mini-editor-content">  $\int_{-\infty}^\infty e^{-x^2}dx = \sqrt{\pi}$</span>
+          </div>
+          <div class="mini-editor-line">
+            <span class="mini-editor-line-num">6</span>
+            <span class="mini-editor-content"><span class="tok-comando">\end</span>{<span class="tok-argumento">document</span>}</span>
+          </div>
+        </div>
+        <button class="compile-btn" disabled aria-label="Compilar (Ctrl+Enter)">
+          <span class="keycap">⌘⏎</span> Compilar
+        </button>
+      </div>
+    </article>
+
+    <article class="feature-card scroll-reveal">
+      <div class="feature-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
+          <path d="M9 12l2 2 4-4"/>
+        </svg>
+      </div>
+      <div class="feature-content">
+        <h3 class="feature-title">Respaldo en GitHub</h3>
+        <p class="feature-body">Push opcional y unidireccional a tu repo vía GitHub App. Tu historial, tus ramas, tu control.</p>
+      </div>
+      <div class="feature-preview preview-github" aria-label="Vista previa: miniatura PDF y push a GitHub">
+        <div class="pdf-thumb">
+          <div class="pdf-thumb-page"></div>
+          <div class="pdf-thumb-formula">$\int_{-\infty}^{\infty} e^{-x^2} dx = \sqrt{\pi}$</div>
+        </div>
+        <div class="github-push">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+          <span>Push a <code>main</code> — <span class="keycap" style="height:16px;min-width:16px;padding:0 4px;font-size:9px;">⌘S</span> Guardar</span>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
+
+<footer class="site-footer" role="contentinfo">
+  <div class="footer-content">
+    <a href="/" class="footer-brand" aria-label="LaTeX Collab — inicio">LaTeX Collab</a>
+    <nav class="footer-links" aria-label="Enlaces del pie de página">
+      <a href="/auth/login">Iniciar sesión</a>
+      <a href="https://github.com" target="_blank" rel="noopener">GitHub</a>
+      <a href="#features">Características</a>
+    </nav>
+    <p class="footer-license">PolyForm Noncommercial 1.0.0</p>
+  </div>
+</footer>
+
+<script>
+  // IntersectionObserver para animaciones al scroll (stagger 80ms)
+  (function () {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.querySelectorAll('.scroll-reveal').forEach(function (el) {
+        el.classList.add('is-visible');
+      });
+      return;
+    }
+    var observer = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          var cards = entry.target.querySelectorAll('.scroll-reveal');
+          cards.forEach(function (card, i) {
+            setTimeout(function () {
+              card.classList.add('is-visible');
+            }, i * 80);
+          });
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.1 });
+    var featuresSection = document.getElementById('features');
+    if (featuresSection) {
+      observer.observe(featuresSection);
+    }
+  })();
+</script>
+{% endblock %}

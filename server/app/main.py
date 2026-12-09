@@ -222,7 +222,7 @@ async def index(request: Request):
     user = await get_user(request)
     if user:
         return RedirectResponse(url="/proyectos", status_code=302)
-    return await render_template("base.html", {"user": None}, request)
+    return await render_template("landing.html", {"user": None}, request)
 
 
 @app.get("/proyectos", response_class=HTMLResponse)

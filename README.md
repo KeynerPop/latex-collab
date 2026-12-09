@@ -4,7 +4,9 @@ Alternativa libre a Overleaf: edición simultánea en tiempo real, compilación 
 máquina de cada usuario y respaldo opcional en el GitHub del usuario.
 
 > Estado: **fase 7 completada** (sidebar archivos/historial, historial tiempo real SSE,
-> compilación optimizada). Ver `docs/propuesta_proyecto.tex` para la propuesta completa,
+> compilación optimizada) + landing page y correcciones (OAuth localhost, membresías
+> únicas, borrado con redirect, errores de compilación en JSON). Ver
+> `docs/propuesta_proyecto.tex` para la propuesta completa,
 > el plan por fases y las decisiones de diseño (D1–D12).
 
 ## Qué funciona hoy
@@ -17,7 +19,8 @@ máquina de cada usuario y respaldo opcional en el GitHub del usuario.
   misma página.
   - **Cache persistente** por proyecto+motor (reusa `.aux`, `.toc`, `.bbl`).
   - **Dos pasadas**: draftmode con motor TeX directo (~40% más rápido) + final con latexmk.
-  - **Streaming PDF** con metadata en headers HTTP (tiempo, éxito, errores, timeout).
+  - **Streaming PDF** con metadata en headers HTTP (tiempo, éxito, errores, timeout);
+    si la compilación falla se devuelve JSON con los detalles, no un PDF roto.
 - **Modelo de datos y permisos (fase 4)**:
   - Usuarios, proyectos, membresías (owner / editor / viewer), invitaciones con rol,
     expiración y límite de usos.
@@ -35,6 +38,13 @@ máquina de cada usuario y respaldo opcional en el GitHub del usuario.
   - Historial con fetch inicial + SSE (`/api/proyectos/{id}/history/stream`) auto-reconnect.
   - Modal detalle al click: diffs línea a línea (ediciones) o info estructurada (compilaciones).
   - Evento "edición" debounced 1.5s en cliente + POST `/history` en servidor.
+- **Landing page en `/`**: portada con hero, sección «Cómo funciona» y CTA de login
+  (`/auth/login`); «Mis proyectos» sigue en `/proyectos`.
+- **Correcciones post-fase 7**:
+  - OAuth GitHub: redirección automática a `localhost` si se accede por `127.0.0.1`
+    (evita mismatch de cookie/callback).
+  - Membresías únicas: constraint `UNIQUE(user_id, project_id)` evita duplicados.
+  - Borrado de proyecto: redirige a `/proyectos` con flash message (no JSON).
 - **Seguridad del agente** (D10): token aleatorio, solo `127.0.0.1`, CORS estricto,
   sin `shell-escape`, validación de nombres y tamaños, timeout configurable.
 
