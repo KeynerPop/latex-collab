@@ -3,17 +3,21 @@
 Alternativa libre a Overleaf: edición simultánea en tiempo real, compilación en la
 máquina de cada usuario y respaldo opcional en el GitHub del usuario.
 
-> Estado: **fase 5 completada** (login GitHub, sesiones, lista de mis proyectos). Ver
-> `docs/propuesta_proyecto.tex` para la propuesta completa, el plan por fases y las
-> decisiones de diseño (D1–D12).
+> Estado: **fase 7 completada** (sidebar archivos/historial, historial tiempo real SSE,
+> compilación optimizada). Ver `docs/propuesta_proyecto.tex` para la propuesta completa,
+> el plan por fases y las decisiones de diseño (D1–D12).
 
 ## Qué funciona hoy
 
 - **Edición colaborativa en tiempo real**: varias personas editan el mismo documento
   simultáneamente, con cursores y presencia visibles (Yjs + pycrdt-websocket).
 - **Persistencia en SQLite**: los documentos sobreviven a reinicios del servidor.
-- **Compilación local**: cada usuario compila con su propio TeX Live (`latexmk`) mediante
-  un agente en `127.0.0.1:8765`; PDF.js muestra el resultado en la misma página.
+- **Compilación local optimizada**: cada usuario compila con su propio TeX Live
+  (`latexmk`) mediante un agente en `127.0.0.1:8765`; PDF.js muestra el resultado en la
+  misma página.
+  - **Cache persistente** por proyecto+motor (reusa `.aux`, `.toc`, `.bbl`).
+  - **Dos pasadas**: draftmode con motor TeX directo (~40% más rápido) + final con latexmk.
+  - **Streaming PDF** con metadata en headers HTTP (tiempo, éxito, errores, timeout).
 - **Modelo de datos y permisos (fase 4)**:
   - Usuarios, proyectos, membresías (owner / editor / viewer), invitaciones con rol,
     expiración y límite de usos.
@@ -25,10 +29,16 @@ máquina de cada usuario y respaldo opcional en el GitHub del usuario.
   - Página «Mis proyectos» con rol, repo GitHub y fecha de creación.
   - Creación de proyectos desde la UI.
   - Ver invitaciones públicas y aceptarlas.
+- **Sidebar colapsable + historial tiempo real (fase 7)**:
+  - Layout 3 paneles: sidebar | editor | PDF preview (grid CSS).
+  - Pestañas **Archivos** (árbol desde Y.Doc) y **Historial**.
+  - Historial con fetch inicial + SSE (`/api/proyectos/{id}/history/stream`) auto-reconnect.
+  - Modal detalle al click: diffs línea a línea (ediciones) o info estructurada (compilaciones).
+  - Evento "edición" debounced 1.5s en cliente + POST `/history` en servidor.
 - **Seguridad del agente** (D10): token aleatorio, solo `127.0.0.1`, CORS estricto,
   sin `shell-escape`, validación de nombres y tamaños, timeout configurable.
 
-Pendiente: respaldo en GitHub (fase 8+) y notificaciones/actividad (fase 7+).
+Pendiente: respaldo en GitHub (fase 8+).
 
 ## Estructura
 
@@ -118,7 +128,7 @@ curl http://127.0.0.1:8765/health   # agente (debe decir "latexmk_disponible": t
 El indicador «Agente» de la cabecera muestra si el agente está conectado y si tiene
 `latexmk`.
 
-## API REST (fases 4 y 5)
+## API REST (fases 4, 5 y 7)
 
 | Método | Endpoint | Descripción |
 |--------|----------|-------------|
@@ -136,6 +146,9 @@ El indicador «Agente» de la cabecera muestra si el agente está conectado y si
 | `POST` | `/api/proyectos/{id}/invitaciones` | Crea invitación (owner/editor) |
 | `GET`  | `/api/invitaciones/{token}` | Ver invitación (público) |
 | `POST` | `/api/invitaciones/{token}/aceptar` | Aceptar invitación y unirse al proyecto |
+| `GET`  | `/api/proyectos/{id}/history` | Historial paginado del proyecto |
+| `GET`  | `/api/proyectos/{id}/history/stream` | SSE: eventos historial tiempo real |
+| `POST` | `/api/proyectos/{id}/history` | Crear evento (edición/compilación) |
 
 Autenticación: cookie de sesión firmada (`session`). En desarrollo (`LATEXCOLLAB_DEV=1`)
 no se requiere.
@@ -151,6 +164,7 @@ Variables de entorno opcionales:
 | `LATEXCOLLAB_AGENT_TOKEN` | agente | Token fijo, útil en desarrollo para no pegar uno nuevo cada vez |
 | `LATEXCOLLAB_ORIGENES` | agente | Orígenes permitidos, separados por comas (por defecto `http://127.0.0.1:8000,http://localhost:8000`) |
 | `LATEXCOLLAB_TIMEOUT` | agente | Tiempo máximo de compilación en segundos (por defecto 60) |
+| `LATEXCOLLAB_CACHE_DIR` | agente | Directorio base cache persistente (por defecto `$TEMP/latex-collab-cache`) |
 
 ## Seguridad del agente
 
@@ -169,11 +183,11 @@ cd agent  && uv run pytest && uv run ruff check .
 ```
 
 **Estado actual (server):**
-- ✅ **16 tests pasando** (`pytest`)
+- ✅ **19 tests pasando** (`pytest`)
 - ✅ **0 errores** (`ruff check .`)
 
 **Estado actual (agent):**
-- ✅ **48 tests pasando** (`pytest`)
+- ✅ **60 tests pasando** (`pytest`)
 - ✅ **0 errores** (`ruff check .`)
 
 Las pruebas de compilación del agente necesitan `latexmk`; sin él se omiten. La CI instala
