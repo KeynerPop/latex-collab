@@ -62,7 +62,8 @@ class ServidorProyectos(WebsocketServer):
             await ystore.apply_updates(room.ydoc)
         except YDocNotFound:
             pass  # proyecto nuevo
-        sembrar_documento(room.ydoc)  # sembrar ANTES de ready para que el cliente lo reciba en el sync inicial
+        # Sembrar ANTES de ready para que el cliente lo reciba en el sync inicial
+        sembrar_documento(room.ydoc)
         room.ready = True
         await room.ydoc_observed.wait()  # a partir de aquí los cambios se persisten
         return room

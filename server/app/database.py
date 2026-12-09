@@ -6,7 +6,7 @@ from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from app.config import settings
-from app.models import Evento, EventoTipo, GithubLink, Invite, Membership, Project, Role, User
+from app.models import Evento, EventoTipo, Invite, Membership, Project, Role, User
 
 _engine: AsyncEngine | None = None
 

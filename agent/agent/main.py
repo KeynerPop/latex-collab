@@ -110,7 +110,11 @@ def crear_app(config: Config | None = None) -> FastAPI:
     def compile_(solicitud: SolicitudCompilacion):
         try:
             resultado = compilar(
-                solicitud.archivos, solicitud.principal, solicitud.motor, config.timeout, solicitud.project_id
+                solicitud.archivos,
+                solicitud.principal,
+                solicitud.motor,
+                config.timeout,
+                solicitud.project_id,
             )
         except ArchivoInvalido as e:
             raise HTTPException(status_code=422, detail=str(e)) from e

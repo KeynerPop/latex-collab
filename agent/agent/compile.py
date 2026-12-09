@@ -42,7 +42,9 @@ MAX_LOG = 1024 * 1024
 MAX_SALIDA = 20_000
 
 # Cache persistente para directorios de compilación (Fix 2)
-_CACHE_BASE = Path(os.environ.get("LATEXCOLLAB_CACHE_DIR", tempfile.gettempdir())) / "latex-collab-cache"
+_CACHE_BASE = Path(
+    os.environ.get("LATEXCOLLAB_CACHE_DIR", tempfile.gettempdir())
+) / "latex-collab-cache"
 _CACHE_LOCK = threading.Lock()
 
 
@@ -259,8 +261,12 @@ def compilar(
             # Fallback a directorio temporal si no hay project_id
             with tempfile.TemporaryDirectory(prefix="latex-collab-") as tmp:
                 directorio = Path(tmp)
-                return _compilar_en_directorio(latexmk, motor, str(ruta_principal), archivos, timeout, directorio)
-        return _compilar_en_directorio(latexmk, motor, str(ruta_principal), archivos, timeout, directorio)
+                return _compilar_en_directorio(
+                    latexmk, motor, str(ruta_principal), archivos, timeout, directorio
+                )
+        return _compilar_en_directorio(
+            latexmk, motor, str(ruta_principal), archivos, timeout, directorio
+        )
     finally:
         _candado.release()
 

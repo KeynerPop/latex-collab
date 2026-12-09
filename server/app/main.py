@@ -423,7 +423,6 @@ async def api_historial_proyecto(
     user_id = require_user(request)
 
     from app.database import get_eventos, get_membership_role, obtener_sesion
-    from app.models import EventoTipo
 
     async with obtener_sesion() as session:
         role = await get_membership_role(session, project_id, user_id)

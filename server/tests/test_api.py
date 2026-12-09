@@ -234,9 +234,15 @@ async def test_historial_proyecto(db_limpia, authenticated_user):
     from app.models import EventoTipo
 
     async with obtener_sesion() as session:
-        await create_evento(session, 1, user_id, EventoTipo.edicion, "main.tex", {"line": 10})
-        await create_evento(session, 1, user_id, EventoTipo.compilacion, "main.tex", {"success": True})
-        await create_evento(session, 1, user_id, EventoTipo.invitacion, None, {"target_user": "otro_user"})
+        await create_evento(
+            session, 1, user_id, EventoTipo.edicion, "main.tex", {"line": 10}
+        )
+        await create_evento(
+            session, 1, user_id, EventoTipo.compilacion, "main.tex", {"success": True}
+        )
+        await create_evento(
+            session, 1, user_id, EventoTipo.invitacion, None, {"target_user": "otro_user"}
+        )
 
     response = await client.get("/api/proyectos/1/history")
     assert response.status_code == 200
