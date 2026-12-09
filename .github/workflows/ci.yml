@@ -12,12 +12,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - name: Setup TeX Live (solo agente)
+      - name: Instalar TeX Live (solo agente)
         if: matrix.project == 'agent'
-        uses: ltexlive/setup-texlive@v2
-        with:
-          packages: latexmk texlive-latex-base texlive-latex-recommended texlive-fonts-recommended
-          cache: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk texlive-latex-base texlive-latex-recommended
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run pytest
